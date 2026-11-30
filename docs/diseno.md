@@ -19,6 +19,7 @@ El contrato vigente es [`openapi.yaml`](../openapi.yaml), que sigue la plantilla
 | 1.0 | 19 nov 2026 | Diseño y contrato iniciales |
 | 1.1 | 26 nov 2026 | Alineado con la plantilla común y con el contrato de Telemetría de Plantas (Equipo 2): `modo=paralelo`, puerto 8080, 429 por sobrecarga, IDs del Inventario, valores en minúscula, forma de la lectura del Equipo 2 y `resumenPorActivo` para el Equipo 6 |
 | 1.2 | 26 nov 2026 | Avance 1 implementado: despliegue concreto en EC2 (`t3.micro`, Ubuntu 24.04, Terraform) y en Floci 2.5.0 (EKS 1.33, IAM con enforcement). Detalle en [avance-1.md](avance-1.md) y [decisiones.md](decisiones.md) |
+| 1.3 | 30 nov 2026 | EC2: HTTPS con Caddy en 80/443 (los navegadores fuerzan HTTPS en `.dev`) y acceso de operación por SSM Session Manager ([D26–D28](decisiones.md)) |
 
 ## 1. Responsabilidad del servicio
 
@@ -226,11 +227,12 @@ El benchmark compara tres versiones del mismo procesamiento sobre los mismos lot
 
 ### Componente B: EC2 con docker-compose
 
-- Dos contenedores en una red de compose: `api` y `db` (postgres:16-alpine). Solo se publica el puerto 8080 de la API; `db` no publica puertos.
-- Límites de memoria para la instancia de 1 GiB: `api` 384 MiB y `db` 256 MiB, ambos con `restart: unless-stopped`. PostgreSQL configurado liviano (`shared_buffers=32MB`, `max_connections=20`, `work_mem=2MB`) y swap de 1 GiB en la instancia.
+- Tres contenedores en una red de compose: `api`, `db` (postgres:16-alpine) y `caddy`. La API publica el 8080 (convención común) y Caddy el 80 y el 443, con certificado de Let's Encrypt, porque los navegadores fuerzan HTTPS en todo `.dev` ([D26](decisiones.md)). `db` no publica puertos. Caddy va en el perfil `https` del compose, así que en local no se levanta.
+- Límites de memoria para la instancia de 1 GiB: `api` 384 MiB, `db` 256 MiB y `caddy` 64 MiB, ambos con `restart: unless-stopped`. PostgreSQL configurado liviano (`shared_buffers=32MB`, `max_connections=20`, `work_mem=2MB`) y swap de 1 GiB en la instancia.
 - `/health` para verificación; 429 por sobrecarga y 503 con la base de datos caída.
 - La URL de Telemetría se inyecta por variable de entorno, nunca en el código.
 - Instancia creada como código con Terraform y user-data ([`deploy/iac/ec2/`](../deploy/iac/ec2)), para que un tercero la reproduzca con `terraform apply`. La cuenta tiene el plan gratuito nuevo de AWS (créditos). Se eligió `t3.micro` (x86_64, 1 GiB) entre los tipos elegibles, y el plan falla si el tipo no es elegible ([D14, D15](decisiones.md)).
+- Operación por SSM Session Manager desde cualquier red, sin abrir puertos; SSH solo desde la red de la universidad ([D28](decisiones.md)).
 - Evidencia de memoria con `docker stats` y `free -m` durante la prueba de consumo.
 
 ### Componente A: Floci EKS
