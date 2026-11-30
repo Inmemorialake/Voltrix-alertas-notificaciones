@@ -143,7 +143,7 @@ Problemas conocidos:
   ```
 
   En Firefox: *Ajustes → Configuración de red → Proxy manual → SOCKS v5 `localhost` puerto `1080`*, y marque "DNS por proxy". Para cerrar el túnel: `pkill -f "ssh.*-D 1080"`.
-- **SSH da *timeout* fuera del campus.** Es lo esperado: use SSM. Dentro del campus, la IP de salida del campus cambia dentro de `45.5.164.0/22` (se vieron `45.5.165.19` y `45.5.167.167`). `terraform.tfvars` (copiado de `example.tfvars`) ya usa ese rango. Para entrar desde la casa, agregue su IP con `/32`.
+- **SSH da *timeout* fuera del campus.** Es lo esperado: use SSM. Dentro del campus, la IP de salida cambia dentro de `45.5.164.0/22` (se vieron `45.5.165.19` y `45.5.167.167`). `terraform.tfvars` (copiado de `example.tfvars`) ya usa ese rango. Desde la casa no hace falta tocarlo: use SSM.
 - **Equipos que consumen desde el campus** se encontrarán el mismo bloqueo. Avíseles en la hoja o en la pestaña "Integraciones".
 
 ## Hoja Coordinacion_Voltrix
