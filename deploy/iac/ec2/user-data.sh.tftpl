@@ -39,8 +39,12 @@ if [ ! -f .env ]; then
   sed -i "s|^TELEMETRIA_URL=.*|TELEMETRIA_URL=${telemetria_url}|" .env
   chmod 600 .env
 fi
+# HTTPS con Caddy si Terraform recibió un dominio (perfil "https" del compose).
+if [ -n '${dominio}' ] && ! grep -q '^DOMINIO=' .env; then
+  printf 'COMPOSE_PROFILES=https\nDOMINIO=%s\n' '${dominio}' >> .env
+fi
 
-# 5. Levantar API + PostgreSQL.
+# 5. Levantar API + PostgreSQL (y Caddy con el perfil https).
 docker compose --env-file .env -f deploy/compose/docker-compose.yml up -d --build
 
 # 6. Esperar a /health.

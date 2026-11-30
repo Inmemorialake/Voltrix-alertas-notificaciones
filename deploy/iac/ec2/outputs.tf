@@ -16,6 +16,11 @@ output "url_openapi" {
   value = "http://${aws_eip.api.public_ip}:8080/openapi.yaml"
 }
 
+output "url_https" {
+  description = "URL para navegadores (Caddy en 443). Vacía si no hay dominio."
+  value       = var.dominio == "" ? "" : "https://${var.dominio}"
+}
+
 output "ssh" {
   description = "Comando para entrar a la instancia."
   value       = "ssh -i ${local_sensitive_file.clave_privada.filename} ubuntu@${aws_eip.api.public_ip}"

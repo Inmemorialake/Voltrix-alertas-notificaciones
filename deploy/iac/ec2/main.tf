@@ -58,6 +58,27 @@ resource "aws_vpc_security_group_ingress_rule" "api" {
   to_port           = 8080
 }
 
+# HTTPS con Caddy. Abiertos a todo internet: Let's Encrypt valida desde varias ubicaciones.
+resource "aws_vpc_security_group_ingress_rule" "http" {
+  count             = var.dominio == "" ? 0 : 1
+  security_group_id = aws_security_group.api.id
+  description       = "HTTP (redireccion a HTTPS y reto ACME)"
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "tcp"
+  from_port         = 80
+  to_port           = 80
+}
+
+resource "aws_vpc_security_group_ingress_rule" "https" {
+  count             = var.dominio == "" ? 0 : 1
+  security_group_id = aws_security_group.api.id
+  description       = "HTTPS (Caddy)"
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+}
+
 # Salida abierta: apt, GitHub, Docker Hub y Telemetría del Equipo 2.
 resource "aws_vpc_security_group_egress_rule" "todo" {
   security_group_id = aws_security_group.api.id
@@ -78,6 +99,7 @@ resource "aws_instance" "api" {
     repo_url       = var.repo_url
     repo_ref       = var.repo_ref
     telemetria_url = var.telemetria_url
+    dominio        = var.dominio
   })
   user_data_replace_on_change = true
 
@@ -94,6 +116,11 @@ resource "aws_instance" "api" {
 
   # Evita sorpresas en la factura: falla en el plan si el tipo no es elegible en esta cuenta.
   lifecycle {
+    # Ni una AMI nueva de Ubuntu (el parámetro SSM "current" cambia cada pocas semanas) ni editar
+    # el user-data reemplazan la instancia en un apply normal: se perdería la base de datos.
+    # Para estrenar AMI o user-data: terraform apply -replace=aws_instance.api
+    ignore_changes = [ami, user_data]
+
     precondition {
       condition     = data.aws_ec2_instance_type.elegido.free_tier_eligible
       error_message = "El tipo ${var.instance_type} no es elegible para la capa gratuita en esta cuenta y región."

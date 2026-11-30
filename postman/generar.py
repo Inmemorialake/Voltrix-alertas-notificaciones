@@ -182,7 +182,7 @@ def entorno(nombre, base):
 
 DEST.mkdir(parents=True, exist_ok=True)
 (DEST / "voltrix-alertas.postman_collection.json").write_text(json.dumps(coleccion, ensure_ascii=False, indent=2) + "\n")
-for archivo, nombre, base in (("ec2", "Voltrix Alertas · EC2", "http://voltrix-alertas.inmemorialake.dev:8080"),
+for archivo, nombre, base in (("ec2", "Voltrix Alertas · EC2", "https://voltrix-alertas.inmemorialake.dev"),
                               ("ec2-tunel", "Voltrix Alertas · EC2 por túnel SSH", "http://localhost:18080"),
                               ("local", "Voltrix Alertas · Local", "http://localhost:8080")):
     (DEST / f"{archivo}.postman_environment.json").write_text(json.dumps(entorno(nombre, base), ensure_ascii=False, indent=2) + "\n")

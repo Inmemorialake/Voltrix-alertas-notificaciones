@@ -44,6 +44,23 @@ curl -s localhost:8080/health
 
 Si no hay acceso SSH, `terraform apply -replace=aws_instance.api` crea una instancia nueva que clona `main`. La Elastic IP se reasocia, así que la URL no cambia.
 
+### HTTPS (Caddy)
+
+El navegador fuerza HTTPS en todo `.dev` (HSTS precargado), así que el dominio solo abre en un navegador por `https://voltrix-alertas.inmemorialake.dev`. Caddy corre en el perfil `https` del compose, que el user-data activa agregando `COMPOSE_PROFILES=https` y `DOMINIO` al `.env` de la instancia.
+
+En una instancia creada antes de este cambio, después de `terraform apply` (abre 80 y 443):
+
+```bash
+printf 'COMPOSE_PROFILES=https\nDOMINIO=voltrix-alertas.inmemorialake.dev\n' | sudo tee -a .env
+sudo git pull --ff-only
+$C up -d --build --wait
+$C logs caddy | grep -i certificate     # "certificate obtained successfully"
+```
+
+- El registro `A` de Cloudflare debe seguir en DNS-only (nube gris). Con el proxy naranja, Cloudflare termina el TLS y Caddy no recibe el reto de Let's Encrypt.
+- Los certificados quedan en el volumen `caddy_data`. No lo borre (`down -v`) sin necesidad: Let's Encrypt limita a 5 certificados repetidos por semana.
+- Caddy no tiene healthcheck propio; si `https://` falla y `:8080` responde, revise `$C logs caddy`.
+
 ### Revisar estado y logs
 
 ```bash
@@ -101,7 +118,7 @@ Problemas conocidos:
 
   ```bash
   ssh -i deploy/iac/ec2/voltrix-alertas.pem -f -N -D 1080 ubuntu@3.151.244.68
-  curl -i --socks5-hostname localhost:1080 http://voltrix-alertas.inmemorialake.dev:8080/health
+  curl -i --socks5-hostname localhost:1080 https://voltrix-alertas.inmemorialake.dev/health
   ALL_PROXY=socks5h://localhost:1080 VOLTRIX_BASE_URL=http://voltrix-alertas.inmemorialake.dev:8080 .venv/bin/pytest
   google-chrome-stable --proxy-server="socks5://localhost:1080" --user-data-dir=/tmp/chrome-voltrix   # navegador por el túnel
   ```
@@ -116,7 +133,7 @@ Fila del Equipo 3. El dominio apunta a la Elastic IP `3.151.244.68` con un regis
 
 | Columna | Valor |
 | --- | --- |
-| URL base | `http://voltrix-alertas.inmemorialake.dev:8080` |
+| URL base | `http://voltrix-alertas.inmemorialake.dev:8080` (convención común; en navegadores, `https://voltrix-alertas.inmemorialake.dev`) |
 | URL de `/health` | `http://voltrix-alertas.inmemorialake.dev:8080/health` |
 | URL del contrato | Página Redoc del repo o `terraform output -raw url_openapi` |
 | Servicios que consume | Equipo 2, Telemetría de Plantas |

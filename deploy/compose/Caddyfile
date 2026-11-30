@@ -1,0 +1,14 @@
+# HTTPS público del Componente B (perfil "https" del compose).
+# Caddy obtiene y renueva el certificado de Let's Encrypt para DOMINIO, redirige
+# 80 -> 443 y reenvía todo a la API. El 8080 sigue publicado aparte (convención común).
+{
+	servers {
+		# Sin HTTP/3: el security group no abre 443/udp.
+		protocols h1 h2
+	}
+}
+
+{$DOMINIO} {
+	encode zstd gzip
+	reverse_proxy api:8080
+}

@@ -22,7 +22,7 @@ flowchart LR
 
 ## API
 
-Documentación navegable (Redoc): <https://inmemorialake.github.io/Voltrix-alertas-notificaciones/> y, desde el propio servicio, <http://voltrix-alertas.inmemorialake.dev:8080/docs>
+Documentación navegable (Redoc): <https://inmemorialake.github.io/Voltrix-alertas-notificaciones/> y, desde el propio servicio, <https://voltrix-alertas.inmemorialake.dev/docs>
 
 Contrato completo: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.0.3, también en [`openapi.json`](openapi.json)). Sigue la plantilla común de Voltrix Energy (Equipo 1) registrada en la hoja Coordinacion_Voltrix.
 
@@ -122,12 +122,12 @@ terraform init
 cp example.tfvars terraform.tfvars  # tipo de instancia y ssh_cidr (rango del campus)
 terraform plan -out=tfplan           # revise el plan antes de aplicar
 terraform apply tfplan
-terraform output                     # IP, url_base, url_health, url_openapi, ssh
+terraform output                     # IP, url_base, url_https, url_health, url_openapi, ssh
 ```
 
 Terraform crea:
 - un par de claves SSH (la privada se guarda en `deploy/iac/ec2/voltrix-alertas.pem`, ignorado por git);
-- un security group que solo abre los puertos 22 y 8080;
+- un security group que solo abre los puertos 22 y 8080, y 80 y 443 si `dominio` no está vacío;
 - una Elastic IP, para que la URL no cambie;
 - una instancia Ubuntu 24.04 con IMDSv2 y disco gp3 cifrado de 8 GiB.
 
@@ -136,7 +136,7 @@ El plan falla antes de crear nada si el tipo de instancia no es elegible para la
 El [user-data](deploy/iac/ec2/user-data.sh.tftpl) hace todo lo demás:
 - crea 1 GiB de swap;
 - instala Docker y Compose;
-- clona el repo y genera `.env` con una clave aleatoria de PostgreSQL;
+- clona el repo y genera `.env` con una clave aleatoria de PostgreSQL y, si hay `dominio`, activa el perfil `https` del compose;
 - levanta el compose y espera a `/health`.
 
 Tarda unos 2 minutos; el registro queda en `/var/log/voltrix-user-data.log` y en la salida de consola (`aws ec2 get-console-output --instance-id <id> --latest`). Para eliminar todo: `terraform destroy`.
@@ -153,15 +153,16 @@ Notas de operación:
 | Campo | Valor |
 | --- | --- |
 | Instancia | `i-00c45cd7c9644c74b`, `t3.micro` (x86_64, 1 GiB), `us-east-2` |
-| URL base | <http://voltrix-alertas.inmemorialake.dev:8080> |
-| `/health` | <http://voltrix-alertas.inmemorialake.dev:8080/health> |
-| Contrato | <http://voltrix-alertas.inmemorialake.dev:8080/openapi.yaml> |
+| URL para navegadores | <https://voltrix-alertas.inmemorialake.dev> (Caddy en 443, certificado de Let's Encrypt) |
+| URL base (convención común) | `http://voltrix-alertas.inmemorialake.dev:8080` |
+| `/health` | <https://voltrix-alertas.inmemorialake.dev/health> |
+| Contrato | <https://voltrix-alertas.inmemorialake.dev/openapi.yaml> |
 | IP (Elastic IP) | `3.151.244.68`; registro `A` DNS-only en Cloudflare |
 | Desplegado | 26 nov 2026; `/health` respondió `disponible` a los 100 s del arranque |
 
-### Pendientes del despliegue
+### HTTPS
 
-- **HTTPS con Caddy en 80/443** (opcional): implica abrir esos puertos y sale de la convención común `http://{host}:8080`. Habría que acordarlo con el Equipo 1.
+Todo el dominio `.dev` está en la lista HSTS precargada de los navegadores: Chrome, Firefox y Edge piden `https://` aunque se escriba `http://`, y contra el 8080 (HTTP plano) fallan con `ERR_SSL_PROTOCOL_ERROR`. Por eso el compose tiene un perfil `https` con [Caddy](deploy/compose/Caddyfile), que publica 80 y 443, saca y renueva el certificado de Let's Encrypt y reenvía a la API. El 8080 sigue abierto para la convención común `http://{host}:8080`: `curl`, Postman y el código de los otros equipos no aplican HSTS. El perfil se activa con `COMPOSE_PROFILES=https` y `DOMINIO` en `.env`; en local no se levanta.
 
 ## Crear el clúster en Floci EKS (Componente A)
 

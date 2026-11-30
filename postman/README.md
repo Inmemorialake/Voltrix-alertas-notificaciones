@@ -15,7 +15,7 @@ En Postman: **Import** y arrastre los cuatro `.json` de esta carpeta. Elija el e
 
 | Entorno | `baseUrl` | Cuándo |
 | --- | --- | --- |
-| Voltrix Alertas · EC2 | `http://voltrix-alertas.inmemorialake.dev:8080` | Fuera de la red de la universidad |
+| Voltrix Alertas · EC2 | `https://voltrix-alertas.inmemorialake.dev` | Fuera de la red de la universidad (`http://…:8080` también responde) |
 | Voltrix Alertas · EC2 por túnel SSH | `http://localhost:18080` | En el campus (el Fortinet bloquea el dominio) |
 | Voltrix Alertas · Local | `http://localhost:8080` | Con el compose local levantado |
 

@@ -45,3 +45,9 @@ variable "nombre" {
   type        = string
   default     = "voltrix-alertas"
 }
+
+variable "dominio" {
+  description = "Dominio con registro A hacia la Elastic IP. Si no está vacío, abre 80/443 y el user-data activa Caddy (HTTPS con Let's Encrypt)."
+  type        = string
+  default     = "voltrix-alertas.inmemorialake.dev"
+}

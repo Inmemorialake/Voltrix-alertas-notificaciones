@@ -55,9 +55,32 @@ services:
       start_period: 10s
       retries: 5
 
+  # HTTPS en 80/443 con certificado de Let's Encrypt. Solo en EC2: se activa con
+  # COMPOSE_PROFILES=https y DOMINIO en .env. Los navegadores fuerzan HTTPS en todo .dev
+  # (HSTS precargado), así que http://<dominio>.dev:8080 no abre en un navegador.
+  caddy:
+    image: caddy:2.10-alpine
+    profiles: [https]
+    environment:
+      DOMINIO: ${DOMINIO:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data      # certificados: conservarlos evita el límite de emisión de Let's Encrypt
+      - caddy_config:/config
+    depends_on:
+      - api
+    mem_limit: 64m
+    restart: unless-stopped
+    networks: [voltrix]
+
 networks:
   voltrix:
     name: voltrix-alertas
 
 volumes:
   pgdata:
+  caddy_data:
+  caddy_config:
