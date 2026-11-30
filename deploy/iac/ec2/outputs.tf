@@ -26,6 +26,11 @@ output "ssh" {
   value       = "ssh -i ${local_sensitive_file.clave_privada.filename} ubuntu@${aws_eip.api.public_ip}"
 }
 
+output "ssm" {
+  description = "Entrar desde cualquier red (requiere session-manager-plugin)."
+  value       = "aws ssm start-session --target ${aws_instance.api.id}"
+}
+
 output "tipo_instancia" {
   value = "${var.instance_type} (${local.arquitectura}, ${data.aws_ec2_instance_type.elegido.memory_size} MiB)"
 }

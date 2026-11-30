@@ -23,14 +23,33 @@ Estos archivos no están en git y solo los tiene quien hizo el `apply`. Guárdel
 
 ### Entrar a la instancia
 
+Desde cualquier red, con Session Manager (SSM). No usa el puerto 22: basta la sesión de `aws login`. Requiere el [session-manager-plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) (en Arch: AUR `aws-session-manager-plugin`).
+
 ```bash
-cd deploy/iac/ec2
-ssh -i voltrix-alertas.pem ubuntu@$(terraform output -raw ip_publica)
+aws ssm start-session --profile infraestructuras --target $(terraform -chdir=deploy/iac/ec2 output -raw instancia_id)
+sudo -i && cd /opt/voltrix-alertas
+C="docker compose --env-file .env -f deploy/compose/docker-compose.yml"
+```
+
+Desde el campus también sirve SSH (solo admite `ssh_cidr`, ver [red de la universidad](#red-de-la-universidad)):
+
+```bash
+ssh -i deploy/iac/ec2/voltrix-alertas.pem ubuntu@3.151.244.68
 cd /opt/voltrix-alertas
 C="sudo docker compose --env-file .env -f deploy/compose/docker-compose.yml"
 ```
 
-Si SSH da *timeout*, la IP desde la que se conecta no está en `ssh_cidr` (ver [red de la universidad](#red-de-la-universidad)).
+Sin plugin ni SSH, un comando suelto con `send-command`. Corre como root **sin `$HOME`**, así que git necesita `export HOME=/root` o `-c safe.directory=…`:
+
+```bash
+ID=$(terraform -chdir=deploy/iac/ec2 output -raw instancia_id)
+CID=$(aws ssm send-command --instance-ids $ID --document-name AWS-RunShellScript \
+  --parameters 'commands=["export HOME=/root","cd /opt/voltrix-alertas","git -c safe.directory=* pull --ff-only","docker compose --env-file .env -f deploy/compose/docker-compose.yml up -d --build --wait"]' \
+  --query Command.CommandId --output text)
+aws ssm get-command-invocation --command-id $CID --instance-id $ID --query '[Status,StandardOutputContent,StandardErrorContent]' --output text
+```
+
+Si `aws ssm describe-instance-information` no lista la instancia (agente sin registrar), reiníciela con `aws ec2 reboot-instances`. Pasó una vez, al asociar el rol a una instancia que ya corría; las instancias nuevas lo traen desde el arranque.
 
 ### Desplegar una versión nueva de `main`
 
@@ -42,7 +61,7 @@ $C up -d --build --wait
 curl -s localhost:8080/health
 ```
 
-Si no hay acceso SSH, `terraform apply -replace=aws_instance.api` crea una instancia nueva que clona `main`. La Elastic IP se reasocia, así que la URL no cambia.
+Sin SSH, use SSM (arriba). Como último recurso, `terraform apply -replace=aws_instance.api` crea una instancia nueva que clona `main`. La Elastic IP se reasocia, así que la URL no cambia.
 
 ### HTTPS (Caddy)
 
@@ -124,7 +143,7 @@ Problemas conocidos:
   ```
 
   En Firefox: *Ajustes → Configuración de red → Proxy manual → SOCKS v5 `localhost` puerto `1080`*, y marque "DNS por proxy". Para cerrar el túnel: `pkill -f "ssh.*-D 1080"`.
-- **SSH da *timeout*.** La IP de salida del campus cambia dentro de `45.5.164.0/22` (se vieron `45.5.165.19` y `45.5.167.167`). `terraform.tfvars` (copiado de `example.tfvars`) ya usa ese rango. Para entrar desde la casa, agregue su IP con `/32`.
+- **SSH da *timeout* fuera del campus.** Es lo esperado: use SSM. Dentro del campus, la IP de salida del campus cambia dentro de `45.5.164.0/22` (se vieron `45.5.165.19` y `45.5.167.167`). `terraform.tfvars` (copiado de `example.tfvars`) ya usa ese rango. Para entrar desde la casa, agregue su IP con `/32`.
 - **Equipos que consumen desde el campus** se encontrarán el mismo bloqueo. Avíseles en la hoja o en la pestaña "Integraciones".
 
 ## Hoja Coordinacion_Voltrix

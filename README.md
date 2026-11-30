@@ -127,6 +127,7 @@ terraform output                     # IP, url_base, url_https, url_health, url_
 
 Terraform crea:
 - un par de claves SSH (la privada se guarda en `deploy/iac/ec2/voltrix-alertas.pem`, ignorado por git);
+- un rol de IAM con `AmazonSSMManagedInstanceCore`, para entrar con Session Manager desde cualquier red sin abrir puertos;
 - un security group que solo abre los puertos 22 y 8080, y 80 y 443 si `dominio` no está vacío;
 - una Elastic IP, para que la URL no cambie;
 - una instancia Ubuntu 24.04 con IMDSv2 y disco gp3 cifrado de 8 GiB.

@@ -33,6 +33,31 @@ resource "local_sensitive_file" "clave_privada" {
   file_permission = "0600"
 }
 
+# ------------------------- acceso por Session Manager -------------------------
+# Entrar desde cualquier red con "aws ssm start-session", sin abrir puertos. El agente
+# de SSM viene en la AMI de Ubuntu; solo necesita este rol.
+resource "aws_iam_role" "ssm" {
+  name = "${var.nombre}-ssm"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "ec2.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+    }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "ssm" {
+  role       = aws_iam_role.ssm.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_iam_instance_profile" "ssm" {
+  name = "${var.nombre}-ssm"
+  role = aws_iam_role.ssm.name
+}
+
 # ---------------------------- security group ----------------------------
 resource "aws_security_group" "api" {
   name        = "${var.nombre}-sg"
@@ -92,6 +117,7 @@ resource "aws_instance" "api" {
   ami                         = data.aws_ssm_parameter.ubuntu.insecure_value
   instance_type               = var.instance_type
   key_name                    = aws_key_pair.ssh.key_name
+  iam_instance_profile        = aws_iam_instance_profile.ssm.name
   vpc_security_group_ids      = [aws_security_group.api.id]
   associate_public_ip_address = true
 
