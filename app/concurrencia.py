@@ -1,44 +1,29 @@
-"""Interfaces de los recursos compartidos del núcleo concurrente (Avance 2).
+"""Registro de violaciones compartido por los workers de un lote."""
 
-Ver docs/diseno.md, sección 5. Aquí solo se fija el contrato interno para que el
-evaluador paralelo, el benchmark y las pruebas de carrera trabajen contra lo mismo.
-"""
+from threading import Lock
+from typing import Generic, TypeVar
 
-from __future__ import annotations
-
-from typing import Protocol
-
-from app.modelos import Alerta
-
-# Locks por franja: el activo usa el lock de índice hash(activoId) % NUM_FRANJAS.
+T = TypeVar("T")
+ClaveAlerta = tuple[str, str, str]
 NUM_FRANJAS = 64
 
 
-class ColaLlena(Exception):
-    """La cola de notificaciones alcanzó su tamaño máximo: la API responde 429 SOBRECARGA."""
+class RegistroPorFranjas(Generic[T]):
+    def __init__(self) -> None:
+        self._locks = [Lock() for _ in range(NUM_FRANJAS)]
+        self._franjas: list[dict[ClaveAlerta, list[tuple[int, list[T]]]]] = [
+            {} for _ in range(NUM_FRANJAS)
+        ]
 
+    def agregar(self, clave: ClaveAlerta, inicio: int, detecciones: list[T]) -> None:
+        franja = hash(clave[0]) % NUM_FRANJAS
+        with self._locks[franja]:
+            self._franjas[franja].setdefault(clave, []).append((inicio, detecciones))
 
-class RegistroCompartido(Protocol):
-    """Contadores de violaciones por activo y registro de alertas activas.
-
-    Implementación prevista: dict en memoria + `threading.Lock` por franja. Comprobar y
-    crear la alerta ocurre bajo el mismo lock, así que no hay notificaciones duplicadas.
-    """
-
-    def registrar_violacion(self, activo_id: str, metrica: str, severidad: str) -> int:
-        """Incrementa el contador de forma atómica y devuelve el valor nuevo."""
-        ...
-
-    def crear_o_actualizar(self, alerta: Alerta) -> bool:
-        """Crea la alerta si no existe una activa con la misma clave. True si es nueva."""
-        ...
-
-
-class ColaNotificaciones(Protocol):
-    """Cola thread-safe (`queue.Queue(maxsize)`) entre workers y despachador."""
-
-    def encolar(self, alerta: Alerta) -> None:
-        """Lanza ColaLlena si no hay espacio (no bloquea al worker)."""
-        ...
-
-    def tamano(self) -> int: ...
+    def grupos(self) -> dict[ClaveAlerta, list[T]]:
+        # Se llama después de reunir los workers. El orden original desempata fechas iguales.
+        return {
+            clave: [deteccion for _, bloque in sorted(bloques) for deteccion in bloque]
+            for franja in self._franjas
+            for clave, bloques in franja.items()
+        }

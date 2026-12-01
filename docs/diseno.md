@@ -30,11 +30,11 @@ Alertas y Notificaciones evalúa las lecturas de telemetría contra umbrales ope
 - **Condiciones que detecta** (las del caso): sobrecalentamiento de bancos de baterías, caída de generación de paneles solares y viento fuera del rango operativo de las turbinas.
 - **Problema que corrige:** el sistema actual produjo notificaciones duplicadas y perdió una alerta crítica por una condición de carrera entre dos procesos que escribían el mismo registro de estado. Este servicio debe demostrar que ese caso ya no ocurre.
 
-Fuera de alcance: el envío real de correos o SMS. La notificación se registra y su despacho se simula con una latencia artificial, porque lo evaluado es el control de concurrencia.
+Fuera de alcance: el envío real de correos o SMS. La API registra las alertas detectadas y las expone para su consulta.
 
 ## 2. Arquitectura del servicio
 
-Una petición `POST /alertas` recibe un lote, lo parte entre N workers que evalúan umbrales en paralelo y escriben en un registro compartido protegido por locks. Las alertas nuevas o actualizadas pasan por una cola thread-safe a un despachador, que las persiste en PostgreSQL.
+Una petición `POST /alertas` recibe un lote, lo parte entre N workers que evalúan umbrales en paralelo y escriben en un registro compartido protegido por locks. Después de reunir a los workers, la API forma las alertas y las guarda en una transacción en PostgreSQL antes de responder.
 
 ```mermaid
 flowchart TB
@@ -46,9 +46,8 @@ flowchart TB
         W1["Worker 1"]
         W2["Worker 2"]
         WN["Worker N"]
-        REG[("Contadores por activo +<br/>registro de alertas activas<br/>(locks por franja)")]
-        COLA[["Cola thread-safe<br/>de notificaciones"]]
-        DESP["Despachador"]
+        REG[("Violaciones agrupadas por alerta<br/>(locks por franja)")]
+        PERSIST["Persistencia transaccional"]
     end
     DB[("PostgreSQL<br/>índice único parcial")]
 
@@ -60,9 +59,8 @@ flowchart TB
     W1 --> REG
     W2 --> REG
     WN --> REG
-    REG -- "alerta nueva o actualizada" --> COLA
-    COLA --> DESP
-    DESP -- "INSERT ... ON CONFLICT" --> DB
+    REG -- "alertas del lote" --> PERSIST
+    PERSIST -- "INSERT ... ON CONFLICT" --> DB
     API -- "consulta" --> DB
     MAN -- "GET /alertas/estado" --> API
 ```
@@ -72,9 +70,7 @@ flowchart TB
 | API REST | Python 3.12, FastAPI, Uvicorn (puerto 8080) | Expone los endpoints del contrato, valida entradas, agrega `X-Request-Id` y registra `X-Equipo-Consumidor` |
 | Cliente de Telemetría | httpx, URL inyectada por variable de entorno | Trae las lecturas de una planta por `tipoActivo`, paginando con `X-Next-Offset` |
 | Evaluador | `concurrent.futures.ThreadPoolExecutor` | Parte el lote en N bloques y evalúa umbrales en paralelo |
-| Registro compartido | `dict` en memoria + `threading.Lock` por franja | Contadores de violaciones por activo y alertas activas |
-| Cola de notificaciones | `queue.Queue(maxsize)` | Desacopla la detección del despacho; si se llena, la API responde 429 con `Retry-After` |
-| Despachador | Hilos consumidores | Simula el envío y persiste con `INSERT ... ON CONFLICT` |
+| Registro compartido | `dict` en memoria + `threading.Lock` por franja | Violaciones agrupadas por activo, métrica y severidad |
 | Base de datos | PostgreSQL 16 (alpine) | Umbrales y alertas; índice único parcial evita duplicados entre réplicas |
 
 ## 3. Modelo de datos y umbrales
@@ -166,46 +162,16 @@ Ejemplo de petición:
 
 ## 5. Estrategia de concurrencia
 
-La técnica exigida para este servicio es el **control explícito de concurrencia sobre un recurso compartido**. Los workers comparten tres recursos, y cada uno tiene su mecanismo.
+Los workers evalúan bloques de lecturas y reúnen sus violaciones en un registro del lote.
+La mediana de potencia se calcula antes de repartir el trabajo para que todos los bloques usen
+la misma referencia. Cada worker actualiza el registro bajo uno de 64 locks, elegido por activo.
+Sin esa protección, dos workers podrían conservar la misma versión del grupo y sobrescribir
+el bloque del otro. Si quedan menos de tres violaciones, la alerta se pierde.
 
-| Recurso compartido | Condición de carrera sin control | Mecanismo |
-| --- | --- | --- |
-| Contador de violaciones por activo | Dos workers leen el mismo valor y ambos escriben valor + 1: se pierde un incremento, el activo no llega al mínimo y **se pierde una alerta crítica** | `threading.Lock` por franja: 64 locks, el activo usa el de índice `hash(activoId) % 64` |
-| Registro de alertas activas | Dos workers comprueban "no existe alerta" a la vez y ambos la crean: **notificación duplicada** | El mismo lock de franja vuelve atómico el par comprobar y crear |
-| Cola de notificaciones | Productores y consumidores modificando una lista común sin sincronizar | `queue.Queue` (thread-safe) con tamaño máximo; si se llena, la API responde 429 |
-
-Las dos carreras de la tabla son exactamente las dos fallas que describe el caso. Por eso la evidencia mostrará una versión sin locks que las reproduce y una versión con locks que no. El diagrama muestra la notificación duplicada y cómo el lock la evita.
-
-```mermaid
-sequenceDiagram
-    participant W1 as Worker 1
-    participant W2 as Worker 2
-    participant R as Registro de alertas
-    Note over W1,R: Sin control: carrera de comprobar y crear
-    W1->>R: ¿existe alerta PL-002-BB-01 / critica?
-    W2->>R: ¿existe alerta PL-002-BB-01 / critica?
-    R-->>W1: no
-    R-->>W2: no
-    W1->>R: crear alerta y notificar
-    W2->>R: crear alerta y notificar
-    Note over R: Resultado: 2 notificaciones de la misma condición
-    Note over W1,R: Con lock de franja: comprobar y crear es atómico
-    W1->>R: adquirir lock(franja de PL-002-BB-01)
-    W2->>R: adquirir lock(misma franja)
-    Note over W2: espera
-    W1->>R: no existe, crear alerta y encolar notificación
-    W1->>R: liberar lock
-    R-->>W2: lock concedido
-    W2->>R: ya existe, ocurrencias + 1
-    W2->>R: liberar lock
-    Note over R: Resultado: 1 alerta con ocurrencias = 2
-```
-
-**Por qué locks por franja y no un lock global.** Un solo lock serializaría a todos los workers y anularía la ganancia. Con 64 franjas, dos workers solo esperan cuando tocan activos de la misma franja.
-
-**Entre réplicas.** En Floci EKS corren 2 réplicas, y un lock de Python no cruza procesos. La base de datos cierra ese hueco: el índice único parcial sobre `(activo_id, metrica, severidad) WHERE estado = 'activa'` y la escritura `INSERT ... ON CONFLICT DO UPDATE SET ocurrencias = alerta.ocurrencias + EXCLUDED.ocurrencias` hacen que dos réplicas que detectan la misma condición terminen en una sola alerta.
-
-**Sobre el GIL.** La comparación contra un umbral es una operación corta de CPU, y en CPython los hilos no la aceleran. La ganancia de tiempo viene de solapar la espera de E/S (escrituras en la base de datos y despacho simulado de notificaciones). Si el benchmark muestra que la evaluación pura domina, se prueba `ProcessPoolExecutor` para esa fase, con un único agregador que mantiene el registro.
+Entre réplicas, el índice único parcial impide que dos transacciones guarden dos alertas activas
+para la misma combinación de activo, métrica y severidad. Si el `INSERT ... ON CONFLICT DO NOTHING`
+encuentra una alerta activa, la transacción incrementa sus ocurrencias y conserva el intervalo
+observado. La API responde tras confirmar la transacción. Cada lote aceptado suma sus ocurrencias.
 
 ## 6. Plan de benchmark
 
@@ -214,14 +180,14 @@ El benchmark compara tres versiones del mismo procesamiento sobre los mismos lot
 | Versión | Qué es | Para qué sirve |
 | --- | --- | --- |
 | A. Secuencial (`modo=secuencial`) | Un hilo, lectura por lectura | Línea base de tiempo y oráculo de resultados correctos |
-| B. Paralela sin locks (solo benchmark) | N workers, sin sincronización | Evidenciar la condición de carrera (duplicadas y perdidas) |
-| C. Paralela con control (`modo=paralelo`) | N workers, locks por franja y cola thread-safe | Versión entregable: misma salida que A, en menos tiempo |
+| B. Paralela sin locks (solo benchmark) | N workers, sin sincronización | Evidenciar la pérdida de ocurrencias y alertas por la condición de carrera |
+| C. Paralela con control (`modo=paralelo`) | N workers y locks por franja | Misma salida que A; se mide el rendimiento observado |
 
 - **Datos:** generador sintético con semilla fija y la forma de las lecturas del Equipo 2; lotes de 1 000, 10 000 y 50 000 lecturas para 40 y 80 plantas; cerca de 5 % de lecturas en violación, concentradas en pocos activos para forzar contención.
-- **Parámetros:** workers = 1, 2, 4 y 8; una corrida de calentamiento y 5 repeticiones por combinación; se reporta la mediana de `duracionMs`.
+- **Parámetros:** workers = 1, 2, 4 y 8; una corrida de calentamiento y 5 repeticiones por combinación; se reporta la mediana del tiempo del evaluador, con precisión submilisegundo.
 - **Métricas:** tiempo total; speedup = tiempo de A / tiempo de C; eficiencia = speedup / workers; alertas duplicadas y perdidas frente al oráculo A.
 - **Criterio de aceptación:** C produce el mismo conjunto de alertas que A en todas las corridas, y B muestra al menos una discrepancia. Si la carrera no aparece de forma natural, se ensancha la ventana entre leer y escribir con una pausa corta, y se declara en el informe.
-- **Reproducibilidad:** un script `bench/benchmark.py` con parámetros por línea de comandos que genera un CSV y la gráfica, ejecutable por el docente con un solo comando.
+- **Reproducibilidad:** un script `bench/benchmark.py` con parámetros por línea de comandos que genera un CSV, ejecutable por el docente con un solo comando.
 
 ## 7. Despliegue
 
@@ -260,7 +226,7 @@ El benchmark compara tres versiones del mismo procesamiento sobre los mismos lot
 | Frente | Responsable |
 | --- | --- |
 | API, contrato y cliente de Telemetría | Por asignar |
-| Núcleo concurrente (workers, locks, cola) | Por asignar |
+| Núcleo concurrente (workers y locks) | Por asignar |
 | Benchmark y evidencia de la carrera | Por asignar |
 | docker-compose, EC2 e IaC | Por asignar |
 | Floci EKS y manifiestos (requiere Docker en modo root) | Por asignar |

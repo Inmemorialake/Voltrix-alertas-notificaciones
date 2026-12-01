@@ -1,10 +1,4 @@
-"""Evaluación de lecturas contra umbrales.
-
-Avance 1: la evaluación es secuencial y no persiste. `modo=paralelo` ya existe en el
-contrato y en esta interfaz, pero delega en la misma evaluación de un hilo; su
-implementación concurrente (workers, locks por franja y cola) llega en el Avance 2
-(ver app/concurrencia.py).
-"""
+"""Evaluación de lecturas contra umbrales."""
 
 from __future__ import annotations
 
@@ -12,9 +6,11 @@ import statistics
 import uuid
 from abc import ABC, abstractmethod
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
+from app.concurrencia import RegistroPorFranjas
 from app.modelos import Alerta, LecturaEntrada
 
 
@@ -80,19 +76,18 @@ class Deteccion:
 class ResultadoLote:
     alertas: list[Alerta]
     lecturas_evaluadas: int
-    alertas_actualizadas: int = 0
-    duplicadas_evitadas: int = 0
 
 
-def detectar(lecturas: list[LecturaEntrada]) -> list[Deteccion]:
-    """Paso puro de evaluación: lectura por lectura, sin estado compartido."""
+def calcular_medianas(lecturas: list[LecturaEntrada]) -> dict[str, float]:
     # La caída de un panel se mide contra la mediana de su potencia en el lote.
     potencias: dict[str, list[float]] = defaultdict(list)
     for lec in lecturas:
         if lec.metrica == "potencia" and tipo_de_activo(lec) == "panel_solar":
             potencias[lec.activoId].append(lec.valor)
-    medianas = {activo: statistics.median(v) for activo, v in potencias.items()}
+    return {activo: statistics.median(v) for activo, v in potencias.items()}
 
+
+def detectar(lecturas: list[LecturaEntrada], medianas: dict[str, float]) -> list[Deteccion]:
     detecciones = []
     for lec in lecturas:
         tipo = tipo_de_activo(lec)
@@ -111,12 +106,18 @@ def detectar(lecturas: list[LecturaEntrada]) -> list[Deteccion]:
     return detecciones
 
 
-def agrupar(detecciones: list[Deteccion]) -> list[Alerta]:
-    """Crea una alerta por (activo, métrica, severidad) con al menos `lecturas_minimas` violaciones."""
+def clave(det: Deteccion) -> tuple[str, str, str]:
+    return det.activoId, det.umbral.metrica, det.severidad
+
+
+def agrupar(detecciones: list[Deteccion]) -> dict[tuple[str, str, str], list[Deteccion]]:
     grupos: dict[tuple[str, str, str], list[Deteccion]] = defaultdict(list)
     for det in detecciones:
-        grupos[(det.activoId, det.umbral.metrica, det.severidad)].append(det)
+        grupos[clave(det)].append(det)
+    return grupos
 
+
+def construir_alertas(grupos: dict[tuple[str, str, str], list[Deteccion]]) -> list[Alerta]:
     alertas = []
     for (activo, metrica, severidad), dets in sorted(grupos.items()):
         umbral = dets[0].umbral
@@ -156,22 +157,37 @@ class EvaluadorSecuencial(Evaluador):
     modo = "secuencial"
 
     def evaluar(self, lecturas: list[LecturaEntrada], workers: int = 1) -> ResultadoLote:
-        return ResultadoLote(alertas=agrupar(detectar(lecturas)), lecturas_evaluadas=len(lecturas))
+        return ResultadoLote(alertas=construir_alertas(agrupar(detectar(lecturas, calcular_medianas(lecturas)))),
+                             lecturas_evaluadas=len(lecturas))
 
 
 class EvaluadorParalelo(Evaluador):
-    """Versión con control de concurrencia (versión C del benchmark).
-
-    Avance 2: partir `lecturas` en `workers` bloques con ThreadPoolExecutor; cada worker
-    registra violaciones en un `RegistroCompartido` (locks por franja) y encola en una
-    `ColaNotificaciones`; un despachador persiste con INSERT ... ON CONFLICT.
-    Avance 1: delega en la evaluación secuencial para que el contrato ya responda.
-    """
+    """Evalúa bloques y combina violaciones bajo locks por franja."""
 
     modo = "paralelo"
 
     def evaluar(self, lecturas: list[LecturaEntrada], workers: int) -> ResultadoLote:
-        return EvaluadorSecuencial().evaluar(lecturas)
+        return self.evaluar_con_registro(lecturas, workers, RegistroPorFranjas())
+
+    def evaluar_con_registro(
+        self, lecturas: list[LecturaEntrada], workers: int, registro: RegistroPorFranjas[Deteccion]
+    ) -> ResultadoLote:
+        if not lecturas:
+            return ResultadoLote([], 0)
+        medianas = calcular_medianas(lecturas)
+        tamano = (len(lecturas) + workers - 1) // workers
+        inicios = range(0, len(lecturas), tamano)
+
+        def evaluar_bloque(inicio: int) -> None:
+            grupos = agrupar(detectar(lecturas[inicio:inicio + tamano], medianas))
+            for llave, detecciones in grupos.items():
+                registro.agregar(llave, inicio, detecciones)
+
+        with ThreadPoolExecutor(max_workers=min(workers, len(inicios))) as executor:
+            for _ in executor.map(evaluar_bloque, inicios):
+                pass
+
+        return ResultadoLote(construir_alertas(registro.grupos()), len(lecturas))
 
 
 EVALUADORES: dict[str, Evaluador] = {"secuencial": EvaluadorSecuencial(), "paralelo": EvaluadorParalelo()}

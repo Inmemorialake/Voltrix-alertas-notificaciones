@@ -9,6 +9,7 @@ Dos modos con las mismas pruebas:
 from __future__ import annotations
 
 import os
+from threading import Lock
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -52,6 +53,7 @@ class RepositorioFalso:
     """Implementa RepositorioAlertas en memoria con la misma semántica de filtros."""
 
     def __init__(self, retardo: float = 0.0) -> None:
+        self.lock = Lock()
         self.caido = False
         self.retardo = retardo
         self.filas = [dict(zip(COLUMNAS, f)) | {"primera_deteccion": _t(f[10]), "ultima_deteccion": _t(f[11])}
@@ -63,6 +65,30 @@ class RepositorioFalso:
     def ping(self) -> None:
         if self.caido:
             raise BaseDatosNoDisponible("conexión rechazada")
+
+    def guardar_alertas(self, alertas):
+        if alertas:
+            self.ping()
+        filas, nuevas = [], 0
+        with self.lock:
+            for a in alertas:
+                fila = next((f for f in self.filas if f["estado"] == "activa" and
+                             (f["activo_id"], f["metrica"], f["severidad"]) ==
+                             (a.activoId, a.metrica, a.severidad)), None)
+                if fila is None:
+                    fila = dict(zip(COLUMNAS, (a.id, a.plantaId, a.activoId, a.tipoActivo, a.metrica,
+                                               a.valorObservado, a.umbralAplicado, a.severidad, a.estado,
+                                               a.ocurrencias, a.primeraDeteccion, a.ultimaDeteccion)))
+                    self.filas.append(fila)
+                    nuevas += 1
+                else:
+                    fila["ocurrencias"] += a.ocurrencias
+                    fila["primera_deteccion"] = min(fila["primera_deteccion"], a.primeraDeteccion)
+                    if a.ultimaDeteccion >= fila["ultima_deteccion"]:
+                        fila.update(ultima_deteccion=a.ultimaDeteccion, valor_observado=a.valorObservado,
+                                    umbral_aplicado=a.umbralAplicado)
+                filas.append(fila.copy())
+        return filas, nuevas
 
     def consultar_estado(self, filtros: FiltrosEstado) -> DatosEstado:
         self.ping()

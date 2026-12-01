@@ -12,6 +12,8 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool, PoolTimeout
 
+from app.modelos import Alerta
+
 log = logging.getLogger("alertas.repositorio")
 
 DIR_MIGRACIONES = Path(__file__).resolve().parent / "migraciones"
@@ -46,6 +48,7 @@ class RepositorioAlertas(Protocol):
     def abrir(self) -> None: ...
     def cerrar(self) -> None: ...
     def ping(self) -> None: ...
+    def guardar_alertas(self, alertas: list[Alerta]) -> tuple[list[dict[str, Any]], int]: ...
     def consultar_estado(self, filtros: FiltrosEstado) -> DatosEstado: ...
 
 
@@ -128,6 +131,53 @@ class RepositorioPostgres:
                 conn.execute("SELECT 1")
         except (psycopg.Error, PoolTimeout) as exc:
             raise BaseDatosNoDisponible(str(exc)) from exc
+
+    def guardar_alertas(self, alertas: list[Alerta]) -> tuple[list[dict[str, Any]], int]:
+        if not alertas:
+            return [], 0
+        self.migrar()
+        filas = []
+        nuevas = 0
+        try:
+            with self._pool.connection(timeout=self._timeout) as conn, conn.cursor(row_factory=dict_row) as cur:
+                # Orden estable para que lotes simultaneos adquieran locks en el mismo orden.
+                for a in sorted(alertas, key=lambda a: (a.activoId, a.metrica, a.severidad)):
+                    clave = (a.activoId, a.metrica, a.severidad)
+                    cur.execute(
+                        f"""INSERT INTO alerta
+                        (id, umbral_id, planta_id, activo_id, tipo_activo, metrica, severidad,
+                         valor_observado, umbral_aplicado, ocurrencias, primera_deteccion, ultima_deteccion)
+                        VALUES (%s, (SELECT id FROM umbral WHERE tipo_activo = %s AND metrica = %s),
+                                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        ON CONFLICT (activo_id, metrica, severidad) WHERE estado = 'activa' DO NOTHING
+                        RETURNING {_COLUMNAS_ALERTA}""",
+                        (a.id, a.tipoActivo, a.metrica, a.plantaId, a.activoId, a.tipoActivo,
+                         a.metrica, a.severidad, a.valorObservado, a.umbralAplicado,
+                         a.ocurrencias, a.primeraDeteccion, a.ultimaDeteccion),
+                    )
+                    fila = cur.fetchone()
+                    if fila is not None:
+                        nuevas += 1
+                    else:
+                        cur.execute(
+                            f"""UPDATE alerta SET
+                                ocurrencias = ocurrencias + %s,
+                                primera_deteccion = LEAST(primera_deteccion, %s),
+                                valor_observado = CASE WHEN ultima_deteccion <= %s THEN %s ELSE valor_observado END,
+                                umbral_aplicado = CASE WHEN ultima_deteccion <= %s THEN %s ELSE umbral_aplicado END,
+                                ultima_deteccion = GREATEST(ultima_deteccion, %s)
+                            WHERE (activo_id, metrica, severidad) = (%s, %s, %s) AND estado = 'activa'
+                            RETURNING {_COLUMNAS_ALERTA}""",
+                            (a.ocurrencias, a.primeraDeteccion, a.ultimaDeteccion, a.valorObservado,
+                             a.ultimaDeteccion, a.umbralAplicado, a.ultimaDeteccion, *clave),
+                        )
+                        fila = cur.fetchone()
+                        if fila is None:
+                            raise BaseDatosNoDisponible("La alerta cambio de estado durante la escritura del lote.")
+                    filas.append(fila)
+        except (psycopg.Error, PoolTimeout) as exc:
+            raise BaseDatosNoDisponible(str(exc)) from exc
+        return filas, nuevas
 
     def consultar_estado(self, filtros: FiltrosEstado) -> DatosEstado:
         self.migrar()
