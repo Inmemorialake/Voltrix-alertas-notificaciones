@@ -59,17 +59,26 @@ def test_ruta_inexistente_usa_esquema_error(cliente):
 
 # --------------------------------- POST /alertas --------------------------------
 def test_evaluar_lote_crea_alerta_critica(cliente, validar):
-    resp = validar(cliente.post("/alertas", json={"lecturas": lecturas_bateria([46.3, 47.0, 45.8, 39.0])},
+    activo = f"PL-002-BB-{uuid.uuid4().hex[:8]}"
+    lecturas = [fila | {"activoId": activo} for fila in lecturas_bateria([46.3, 47.0, 45.8, 39.0])]
+    resp = validar(cliente.post("/alertas", json={"lecturas": lecturas},
                                 headers={"X-Equipo-Consumidor": "equipo-6"}))
     assert resp.status_code == 200
     cuerpo = resp.json()
     assert cuerpo["lecturasEvaluadas"] == 4
     assert cuerpo["alertasNuevas"] == 1
     alerta = cuerpo["alertas"][0]
-    assert (alerta["activoId"], alerta["severidad"], alerta["ocurrencias"]) == ("PL-002-BB-01", "critica", 3)
+    assert (alerta["activoId"], alerta["severidad"], alerta["ocurrencias"]) == (activo, "critica", 3)
     assert alerta["umbralAplicado"] == 45
     assert cuerpo["metricas"] == {"modo": "paralelo", "workers": 4, "elementos": 4,
                                   "duracionMs": cuerpo["metricas"]["duracionMs"]}
+
+    actualizacion = validar(cliente.post("/alertas?modo=secuencial", json={"lecturas": lecturas})).json()
+    assert (actualizacion["alertasNuevas"], actualizacion["alertasActualizadas"]) == (0, 1)
+    assert actualizacion["alertas"][0]["id"] == alerta["id"]
+    estado = validar(cliente.get("/alertas/estado", params={"activoId": activo})).json()
+    assert estado["total"] == 1
+    assert estado["datos"][0]["ocurrencias"] == 6
 
 
 def test_menos_de_tres_violaciones_no_crea_alerta(cliente, validar):
@@ -78,7 +87,8 @@ def test_menos_de_tres_violaciones_no_crea_alerta(cliente, validar):
 
 
 def test_tipo_se_deduce_del_id_y_turbina_fuera_de_rango(cliente, validar):
-    lecturas = [{"plantaId": "PL-041", "activoId": "PL-041-TB-03", "fechaHora": f"2026-11-25T13:0{i}:00Z",
+    activo = f"PL-041-TB-{uuid.uuid4().hex[:8]}"
+    lecturas = [{"plantaId": "PL-041", "activoId": activo, "fechaHora": f"2026-11-25T13:0{i}:00Z",
                  "metrica": "velocidad_viento", "valor": v, "unidad": "m/s"} for i, v in enumerate([2.1, 1.5, 2.8])]
     alerta = validar(cliente.post("/alertas", json={"lecturas": lecturas})).json()["alertas"][0]
     assert (alerta["tipoActivo"], alerta["severidad"], alerta["umbralAplicado"]) == ("turbina", "critica", 3)

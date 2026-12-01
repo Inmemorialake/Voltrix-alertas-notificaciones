@@ -9,7 +9,7 @@ Profesor: Manuel Alejandro Pastrana Pardo, PhD.
 
 - Recibe lotes de lecturas (en el cuerpo de la petición o traídas desde Telemetría de Plantas) y las evalúa en paralelo con N workers.
 - Detecta sobrecalentamiento de baterías, caída de generación de paneles y viento fuera de rango en turbinas.
-- Protege los recursos compartidos (contadores por activo, registro de alertas y cola de notificaciones) con locks por franja y una cola thread-safe.
+- Consolida las violaciones del lote en un registro compartido protegido con locks por franja.
 - Entre réplicas, evita duplicados con un índice único parcial en PostgreSQL y `INSERT ... ON CONFLICT`.
 
 ## Lugar en el sistema
@@ -57,7 +57,7 @@ Python 3.12 · FastAPI · Uvicorn · `concurrent.futures` / `threading` · Postg
 ├── postman/            # Colección y entornos de Postman
 ├── app/                # Código del servicio (FastAPI) y migraciones SQL
 ├── tests/              # Pruebas que validan las respuestas contra openapi.yaml
-├── bench/              # Benchmark secuencial vs paralelo (pendiente, Avance 2)
+├── bench/              # Benchmark local y resultados preliminares
 ├── Dockerfile          # Imagen multi-stage, usuario no root
 ├── deploy/
 │   ├── compose/        # docker-compose para EC2 (api + db)
@@ -105,11 +105,11 @@ VOLTRIX_BASE_URL=http://localhost:8080 .venv/bin/pytest   # contra el servicio l
 
 Las pruebas validan cada respuesta contra [`openapi.yaml`](openapi.yaml) con `openapi-core`: códigos, esquemas y encabezados. Cubren las respuestas 200, 400, 429 y 503.
 
-### Alcance del Avance 1
+### Avance 2
 
-- `POST /alertas` evalúa de verdad contra los umbrales de [docs/diseno.md](docs/diseno.md#3-modelo-de-datos-y-umbrales): 3 lecturas en violación crean la alerta, el tipo se deduce del ID y la caída de potencia se calcula contra la mediana del panel. Todavía no persiste, por eso `alertasActualizadas` y `duplicadasEvitadas` valen 0.
-- `modo=paralelo` ya existe en el contrato, pero delega en la evaluación secuencial. Los workers, los locks por franja y la cola son del Avance 2, y su interfaz está en [`app/concurrencia.py`](app/concurrencia.py).
-- `GET /alertas/estado` lee de PostgreSQL las alertas semilla (`PL-001-PS-07`, `PL-002-BB-01`, `PL-041-TB-03`).
+El modo secuencial y el paralelo evalúan los mismos umbrales y guardan las alertas en PostgreSQL.
+El resultado queda disponible en `GET /alertas/estado`. La prueba de carrera, la configuración de
+las mediciones y la evidencia están en [Avance 2](docs/avance-2.md).
 
 ## Desplegar en EC2 (Componente B)
 

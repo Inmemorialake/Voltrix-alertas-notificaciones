@@ -136,15 +136,22 @@ def create_app(
         n_workers = 1 if modo == "secuencial" else (workers or config.workers)
         t0 = time.perf_counter()
         resultado = EVALUADORES[modo].evaluar(lecturas, n_workers)
+        try:
+            filas, nuevas = repo.guardar_alertas(resultado.alertas)
+        except BaseDatosNoDisponible as exc:
+            log.warning("lote sin persistir", extra={"campos": {"requestId": rid, "error": str(exc)}})
+            raise _sin_base_datos() from exc
+        alertas = [_fila_a_alerta(fila) for fila in filas]
+        actualizadas = len(alertas) - nuevas
         duracion_ms = int((time.perf_counter() - t0) * 1000)
 
         respuesta = ResultadoEvaluacion(
             loteId=str(uuid.uuid4()),
             lecturasEvaluadas=resultado.lecturas_evaluadas,
-            alertasNuevas=len(resultado.alertas),
-            alertasActualizadas=resultado.alertas_actualizadas,
-            duplicadasEvitadas=resultado.duplicadas_evitadas,
-            alertas=resultado.alertas,
+            alertasNuevas=nuevas,
+            alertasActualizadas=actualizadas,
+            duplicadasEvitadas=actualizadas,
+            alertas=alertas,
             metricas=MetricasProcesamiento(modo=modo, workers=n_workers, elementos=len(lecturas),
                                            duracionMs=duracion_ms),
         )
