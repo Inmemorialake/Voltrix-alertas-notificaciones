@@ -1,0 +1,142 @@
+# EC2 i-00c45cd7c9644c74b (t3.micro, 1 GiB): docker stats y free -m cada 2 s por SSM durante 10 POST /alertas con plantaId (2 dic 2026, hora UTC; 00:26 del 2 dic en Colombia)
+== 2026-12-02T05:26:12Z
+voltrix-alertas-api-1 51.27MiB / 384MiB 13.35% 0.12%
+voltrix-alertas-caddy-1 16.51MiB / 64MiB 25.79% 0.00%
+voltrix-alertas-db-1 22.31MiB / 256MiB 8.71% 0.00%
+               total        used        free      shared  buff/cache   available
+Mem:             909         470          60           6         503         438
+Swap:           1023          87         936
+== 2026-12-02T05:26:16Z
+voltrix-alertas-api-1 54.09MiB / 384MiB 14.09% 0.13%
+voltrix-alertas-caddy-1 16.75MiB / 64MiB 26.17% 0.00%
+voltrix-alertas-db-1 23.7MiB / 256MiB 9.26% 1.15%
+               total        used        free      shared  buff/cache   available
+Mem:             909         469          59           6         505         439
+Swap:           1023          87         936
+== 2026-12-02T05:26:20Z
+voltrix-alertas-api-1 66.49MiB / 384MiB 17.31% 28.56%
+voltrix-alertas-caddy-1 17MiB / 64MiB 26.56% 0.21%
+voltrix-alertas-db-1 23.68MiB / 256MiB 9.25% 0.05%
+               total        used        free      shared  buff/cache   available
+Mem:             909         488          41           6         505         421
+Swap:           1023          87         936
+== 2026-12-02T05:26:24Z
+voltrix-alertas-api-1 54.88MiB / 384MiB 14.29% 0.14%
+voltrix-alertas-caddy-1 17MiB / 64MiB 26.56% 0.00%
+voltrix-alertas-db-1 23.83MiB / 256MiB 9.31% 0.59%
+               total        used        free      shared  buff/cache   available
+Mem:             909         480          49           6         505         429
+Swap:           1023          87         936
+== 2026-12-02T05:26:28Z
+voltrix-alertas-api-1 56.12MiB / 384MiB 14.61% 1.74%
+voltrix-alertas-caddy-1 17.04MiB / 64MiB 26.62% 0.21%
+voltrix-alertas-db-1 24.02MiB / 256MiB 9.38% 3.57%
+               total        used        free      shared  buff/cache   available
+Mem:             909         482          57           6         494         427
+Swap:           1023          87         936
+== 2026-12-02T05:26:32Z
+voltrix-alertas-api-1 56.12MiB / 384MiB 14.61% 0.13%
+voltrix-alertas-caddy-1 16.7MiB / 64MiB 26.09% 0.00%
+voltrix-alertas-db-1 24.05MiB / 256MiB 9.39% 0.12%
+               total        used        free      shared  buff/cache   available
+Mem:             909         478          61           6         494         430
+Swap:           1023          87         936
+== 2026-12-02T05:26:36Z
+voltrix-alertas-api-1 56.16MiB / 384MiB 14.62% 0.13%
+voltrix-alertas-caddy-1 17.19MiB / 64MiB 26.86% 0.00%
+voltrix-alertas-db-1 23.85MiB / 256MiB 9.32% 0.27%
+               total        used        free      shared  buff/cache   available
+Mem:             909         481          62           6         489         427
+Swap:           1023          87         936
+== 2026-12-02T05:26:40Z
+voltrix-alertas-api-1 56.4MiB / 384MiB 14.69% 0.12%
+voltrix-alertas-caddy-1 17.19MiB / 64MiB 26.86% 0.00%
+voltrix-alertas-db-1 24.52MiB / 256MiB 9.58% 0.29%
+               total        used        free      shared  buff/cache   available
+Mem:             909         485          58           6         490         423
+Swap:           1023          87         936
+== 2026-12-02T05:26:44Z
+voltrix-alertas-api-1 56.4MiB / 384MiB 14.69% 0.13%
+voltrix-alertas-caddy-1 17.19MiB / 64MiB 26.86% 0.00%
+voltrix-alertas-db-1 24.36MiB / 256MiB 9.52% 0.02%
+               total        used        free      shared  buff/cache   available
+Mem:             909         484          60           6         490         425
+Swap:           1023          87         936
+== 2026-12-02T05:26:48Z
+voltrix-alertas-api-1 56.89MiB / 384MiB 14.82% 0.13%
+voltrix-alertas-caddy-1 16.96MiB / 64MiB 26.50% 0.00%
+voltrix-alertas-db-1 24.48MiB / 256MiB 9.56% 0.00%
+               total        used        free      shared  buff/cache   available
+Mem:             909         486          58           6         490         422
+Swap:           1023          87         936
+== 2026-12-02T05:26:53Z
+voltrix-alertas-api-1 57.59MiB / 384MiB 15.00% 0.13%
+voltrix-alertas-caddy-1 16.96MiB / 64MiB 26.50% 0.00%
+voltrix-alertas-db-1 24.48MiB / 256MiB 9.56% 0.00%
+               total        used        free      shared  buff/cache   available
+Mem:             909         485          56           6         492         423
+Swap:           1023          87         936
+== 2026-12-02T05:26:57Z
+voltrix-alertas-api-1 57.59MiB / 384MiB 15.00% 0.15%
+voltrix-alertas-caddy-1 16.96MiB / 64MiB 26.50% 0.00%
+voltrix-alertas-db-1 24.43MiB / 256MiB 9.54% 3.42%
+               total        used        free      shared  buff/cache   available
+Mem:             909         490          51           6         492         419
+Swap:           1023          87         936
+== 2026-12-02T05:27:01Z
+voltrix-alertas-api-1 57.59MiB / 384MiB 15.00% 0.13%
+voltrix-alertas-caddy-1 16.96MiB / 64MiB 26.50% 0.00%
+voltrix-alertas-db-1 24.42MiB / 256MiB 9.54% 0.02%
+               total        used        free      shared  buff/cache   available
+Mem:             909         480          61           6         492         429
+Swap:           1023          87         936
+== 2026-12-02T05:27:05Z
+voltrix-alertas-api-1 57.59MiB / 384MiB 15.00% 0.13%
+voltrix-alertas-caddy-1 16.96MiB / 64MiB 26.50% 0.00%
+voltrix-alertas-db-1 24.52MiB / 256MiB 9.58% 0.02%
+               total        used        free      shared  buff/cache   available
+Mem:             909         487          54           6         492         421
+Swap:           1023          87         936
+== 2026-12-02T05:27:09Z
+voltrix-alertas-api-1 57.43MiB / 384MiB 14.95% 0.13%
+voltrix-alertas-caddy-1 16.96MiB / 64MiB 26.50% 0.00%
+voltrix-alertas-db-1 24.53MiB / 256MiB 9.58% 0.00%
+               total        used        free      shared  buff/cache   available
+Mem:             909         478          63           6         492         430
+Swap:           1023          87         936
+== 2026-12-02T05:27:13Z
+voltrix-alertas-api-1 57.39MiB / 384MiB 14.95% 0.13%
+voltrix-alertas-caddy-1 16.9MiB / 64MiB 26.41% 0.00%
+voltrix-alertas-db-1 24.21MiB / 256MiB 9.46% 0.00%
+               total        used        free      shared  buff/cache   available
+Mem:             909         482          59           6         492         426
+Swap:           1023          87         936
+== 2026-12-02T05:27:17Z
+voltrix-alertas-api-1 57.39MiB / 384MiB 14.95% 0.13%
+voltrix-alertas-caddy-1 16.9MiB / 64MiB 26.41% 0.00%
+voltrix-alertas-db-1 24.33MiB / 256MiB 9.50% 3.37%
+               total        used        free      shared  buff/cache   available
+Mem:             909         480          61           6         492         428
+Swap:           1023          87         936
+== 2026-12-02T05:27:21Z
+voltrix-alertas-api-1 57.67MiB / 384MiB 15.02% 35.03%
+voltrix-alertas-caddy-1 16.9MiB / 64MiB 26.41% 0.00%
+voltrix-alertas-db-1 24.33MiB / 256MiB 9.50% 0.04%
+               total        used        free      shared  buff/cache   available
+Mem:             909         490          50           6         493         418
+Swap:           1023          87         936
+== 2026-12-02T05:27:25Z
+voltrix-alertas-api-1 57.67MiB / 384MiB 15.02% 0.14%
+voltrix-alertas-caddy-1 16.9MiB / 64MiB 26.41% 0.00%
+voltrix-alertas-db-1 24.43MiB / 256MiB 9.54% 0.00%
+               total        used        free      shared  buff/cache   available
+Mem:             909         491          49           6         493         417
+Swap:           1023          87         936
+== 2026-12-02T05:27:29Z
+voltrix-alertas-api-1 57.67MiB / 384MiB 15.02% 0.12%
+voltrix-alertas-caddy-1 16.9MiB / 64MiB 26.41% 0.00%
+voltrix-alertas-db-1 24.36MiB / 256MiB 9.52% 0.00%
+               total        used        free      shared  buff/cache   available
+Mem:             909         478          63           6         493         431
+Swap:           1023          87         936
+
