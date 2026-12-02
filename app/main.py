@@ -14,7 +14,6 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 
 from app.config import Config
 from app.errores import ErrorApi, registrar_manejadores, request_id
-from app.evaluacion import EVALUADORES
 from app.middleware import MiddlewareSolicitudes
 from app.modelos import (
     PATRON_EQUIPO,
@@ -30,6 +29,7 @@ from app.modelos import (
     Severidad,
     SolicitudEvaluacion,
 )
+from app.procesamiento import ColaLlena, Notificador, ProcesadorLotes
 from app.repositorio import BaseDatosNoDisponible, FiltrosEstado, RepositorioAlertas, RepositorioPostgres
 from app.telemetria import ClienteTelemetria, DependenciaFallida, VentanaDemasiadoGrande
 
@@ -70,7 +70,9 @@ def create_app(
     telemetria: ClienteTelemetria | None = None,
 ) -> FastAPI:
     config = config or Config.desde_entorno()
-    repo: RepositorioAlertas = repositorio or RepositorioPostgres(config.database_url)
+    repo: RepositorioAlertas = repositorio or RepositorioPostgres(config.database_url, config.conexiones_db)
+    procesador = ProcesadorLotes(repo, Notificador(config.latencia_despacho_ms), config.despachadores,
+                                 config.cola_max)
     cliente_telemetria = telemetria or ClienteTelemetria(config.telemetria_url)
     contrato = config.openapi_path.read_bytes()
     # index.html carga "openapi.yaml" con ruta relativa: servida en /docs, lee /openapi.yaml.
@@ -80,13 +82,17 @@ def create_app(
     @asynccontextmanager
     async def ciclo_de_vida(_: FastAPI):
         repo.abrir()
+        procesador.iniciar()
         log.info(
             "servicio iniciado",
             extra={"campos": {"version": config.version, "workers": config.workers,
                               "maxConcurrencia": config.max_concurrencia,
+                              "despachadores": config.despachadores, "colaMax": config.cola_max,
+                              "latenciaDespachoMs": config.latencia_despacho_ms,
                               "telemetria": config.telemetria_url or "lecturas de ejemplo"}},
         )
         yield
+        procesador.detener()
         repo.cerrar()
 
     # Se desactiva el OpenAPI autogenerado: el contrato es openapi.yaml, servido tal cual.
@@ -138,13 +144,18 @@ def create_app(
 
         n_workers = 1 if modo == "secuencial" else (workers or config.workers)
         t0 = time.perf_counter()
-        resultado = EVALUADORES[modo].evaluar(lecturas, n_workers)
         try:
-            filas, nuevas = repo.guardar_alertas(resultado.alertas)
+            resultado = procesador.procesar(lecturas, modo, n_workers, rid)
+        except ColaLlena as exc:
+            log.warning("cola llena", extra={"campos": {"requestId": rid, "pendientes": exc.pendientes,
+                                                        "capacidad": exc.capacidad}})
+            raise ErrorApi(429, "SOBRECARGA", "La cola de evaluación está llena.",
+                           headers={"Retry-After": str(procesador.retry_after())}) from exc
         except BaseDatosNoDisponible as exc:
             log.warning("lote sin persistir", extra={"campos": {"requestId": rid, "error": str(exc)}})
             raise _sin_base_datos() from exc
-        alertas = [_fila_a_alerta(fila) for fila in filas]
+        nuevas = resultado.nuevas
+        alertas = [_fila_a_alerta(fila) for fila in resultado.filas]
         actualizadas = len(alertas) - nuevas
         duracion_ms = int((time.perf_counter() - t0) * 1000)
 

@@ -66,29 +66,25 @@ class RepositorioFalso:
         if self.caido:
             raise BaseDatosNoDisponible("conexión rechazada")
 
-    def guardar_alertas(self, alertas):
-        if alertas:
-            self.ping()
-        filas, nuevas = [], 0
+    def guardar_alerta(self, a):
+        """Misma semántica que el INSERT ... ON CONFLICT DO UPDATE de RepositorioPostgres."""
+        self.ping()
         with self.lock:
-            for a in alertas:
-                fila = next((f for f in self.filas if f["estado"] == "activa" and
-                             (f["activo_id"], f["metrica"], f["severidad"]) ==
-                             (a.activoId, a.metrica, a.severidad)), None)
-                if fila is None:
-                    fila = dict(zip(COLUMNAS, (a.id, a.plantaId, a.activoId, a.tipoActivo, a.metrica,
-                                               a.valorObservado, a.umbralAplicado, a.severidad, a.estado,
-                                               a.ocurrencias, a.primeraDeteccion, a.ultimaDeteccion)))
-                    self.filas.append(fila)
-                    nuevas += 1
-                else:
-                    fila["ocurrencias"] += a.ocurrencias
-                    fila["primera_deteccion"] = min(fila["primera_deteccion"], a.primeraDeteccion)
-                    if a.ultimaDeteccion >= fila["ultima_deteccion"]:
-                        fila.update(ultima_deteccion=a.ultimaDeteccion, valor_observado=a.valorObservado,
-                                    umbral_aplicado=a.umbralAplicado)
-                filas.append(fila.copy())
-        return filas, nuevas
+            fila = next((f for f in self.filas if f["estado"] == "activa" and
+                         (f["activo_id"], f["metrica"], f["severidad"]) ==
+                         (a.activoId, a.metrica, a.severidad)), None)
+            if fila is None:
+                fila = dict(zip(COLUMNAS, (a.id, a.plantaId, a.activoId, a.tipoActivo, a.metrica,
+                                           a.valorObservado, a.umbralAplicado, a.severidad, a.estado,
+                                           a.ocurrencias, a.primeraDeteccion, a.ultimaDeteccion)))
+                self.filas.append(fila)
+                return fila.copy(), True
+            fila["ocurrencias"] += a.ocurrencias
+            fila["primera_deteccion"] = min(fila["primera_deteccion"], a.primeraDeteccion)
+            if a.ultimaDeteccion >= fila["ultima_deteccion"]:
+                fila.update(ultima_deteccion=a.ultimaDeteccion, valor_observado=a.valorObservado,
+                            umbral_aplicado=a.umbralAplicado)
+            return fila.copy(), False
 
     def consultar_estado(self, filtros: FiltrosEstado) -> DatosEstado:
         self.ping()
