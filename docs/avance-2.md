@@ -2,8 +2,8 @@
 
 Entrega del 3 de diciembre de 2026: versión secuencial y versión concurrente funcionando,
 benchmark local con mediciones reales, 2 réplicas en Floci EKS y consumo real de Telemetría de
-Plantas (Equipo 2). Todos los números de este documento salen de ejecuciones hechas el 1 de
-diciembre de 2026 (hora de Colombia) y se reproducen con los comandos de la sección 2. Las
+Plantas (Equipo 2). Todos los números de este documento salen de ejecuciones hechas el 1 y el 2 de
+diciembre de 2026 (hora de Colombia; los logs están en UTC, 5 horas adelante) y se reproducen con los comandos de la sección 2. Las
 latencias simuladas se declaran con su valor.
 
 ## 1. Lista de verificación
@@ -21,12 +21,12 @@ del servicio (§3 y §4) y el Complemento (§3).
 | 6 | Justificación de la estrategia de descomposición | Cumplido | [sección 5](#5-justificación-técnica) |
 | 7 | Mejora auditable, no solo declarada | Cumplido | ×7,04 de punta a punta con 8 workers; ×3,90 medido a través de la API |
 | 8 | 2 réplicas en Floci EKS (Deployment, Service, ConfigMap/Secret) demostradas con kubectl | Cumplido | [evidencia/floci.txt](evidencia/floci.txt) |
-| 9 | Consumo real de otro equipo, con logs de la llamada | Parcial | Llamadas reales al EC2 del Equipo 2 desde el compose local y desde Floci; falta desde **nuestra** EC2 ([sección 6](#6-consumo-real-de-telemetría-equipo-2)) |
+| 9 | Consumo real de otro equipo, con logs de la llamada | Cumplido | 10 llamadas desde **nuestra EC2** al EC2 del Equipo 2, con `requestId` y `requestIdRemoto` ([consumo-equipo-2-ec2.jsonl](evidencia/consumo-equipo-2-ec2.jsonl)); también desde el compose local y desde Floci ([sección 6](#6-consumo-real-de-telemetría-equipo-2)) |
 | 10 | URL del proveedor por configuración | Cumplido | `TELEMETRIA_URL` en `.env` y en el ConfigMap |
-| 11 | Memoria durante la prueba de consumo en EC2 | Pendiente | Comandos listos en la [sección 7](#7-ec2-componente-b); en local: [memoria](evidencia/consumo-equipo-2-local-memoria.txt) |
+| 11 | Memoria durante la prueba de consumo en EC2 | Cumplido | `docker stats` y `free -m` cada 2 s por SSM durante la tanda: API ≤ 66,5 MiB de 384 ([consumo-equipo-2-ec2-memoria.txt](evidencia/consumo-equipo-2-ec2-memoria.txt), [sección 7](#7-ec2-componente-b)) |
 | 12 | `/health`, 429 y 503 con gracia | Cumplido | 429 por cola llena o por concurrencia, 503 sin base de datos; pruebas de contrato |
 | 13 | Logs estructurados que muestran el efecto de la técnica | Cumplido | `lote evaluado` con `modo`, `workers`, `duracionMs` y `duplicadasEvitadas` |
-| 14 | Fila del equipo e Integraciones en la hoja compartida | Pendiente | Valores en la [sección 9](#9-valores-para-la-hoja-coordinacion_voltrix) |
+| 14 | Fila del equipo e Integraciones en la hoja compartida | Por registrar | Valores listos en la [sección 9](#9-valores-para-la-hoja-coordinacion_voltrix); los registra el equipo en la hoja |
 
 ## 2. Cómo reproducirlo
 
@@ -277,31 +277,64 @@ las dos réplicas también consumieron PL-003 ([floci.txt](evidencia/floci.txt))
 durante la tanda local se mantuvo en ~54 MiB para la API y ~23 MiB para PostgreSQL
 ([consumo-equipo-2-local-memoria.txt](evidencia/consumo-equipo-2-local-memoria.txt)).
 
-**Pendiente:** la misma tanda desde **nuestra EC2** (Componente B, que es la que pide el
-enunciado), con `docker stats` y `free -m` en la instancia; ver la sección 7.
+**Desde nuestra EC2 (Componente B).** La misma prueba, ahora desde el despliegue de EC2 hacia el
+despliegue de EC2 del Equipo 2: 10 `POST /alertas` por HTTPS desde fuera, espaciados 3 s
+(prueba de baja carga), alternando PL-001, PL-002 y PL-003 en ambos modos. Las 10 respondieron
+200, y cada una dejó en los logs de la instancia su llamada al Equipo 2
+([consumo-equipo-2-ec2.jsonl](evidencia/consumo-equipo-2-ec2.jsonl)):
+
+| Hora (UTC, 2 dic) | Llamada al Equipo 2 | Nuestro `requestId` | `X-Request-Id` del Equipo 2 |
+| --- | --- | --- | --- |
+| 05:26:16 | `GET /telemetria/PL-001` → 200 | `82df317e-a6ca-49fb-8726-4ff48eb8da10` | `a964679d-422b-491d-8f43-eb611df8c67f` |
+| 05:26:20 | `GET /telemetria/PL-001` → 200 | `ca8abf98-7dac-413f-8d4b-085ab4a8f635` | `9486a39b-0a71-42b6-bb0f-2ea112fc8d8b` |
+| 05:26:23 | `GET /telemetria/PL-002` → 200 | `04619f0d-c0f8-4355-80ff-daaf428129b9` | `d8f62615-7b2c-4bd7-bdf8-ad21fbf0c798` |
+| 05:26:27 | `GET /telemetria/PL-002` → 200 | `1c291f6c-a312-4f7d-a00f-b9186238445a` | `0d6b18c9-9767-49e5-9b33-00d1bb93b9e2` |
+| 05:26:30 | `GET /telemetria/PL-003` → 200 | `ed124272-11fd-44a0-b8e4-b37c3beaa955` | `7669a577-6178-4ee2-aa16-40161fcfb6fd` |
+| 05:26:33 | `GET /telemetria/PL-003` → 200 | `be152736-38b5-4670-9377-58b5f33906b3` | `ec7c9915-48e1-40ac-b057-9996d09132f6` |
+| 05:26:37 | `GET /telemetria/PL-001` → 200 | `fca340e1-e3ab-4120-8cd8-b9bd00aeba03` | `87083e99-021a-4fe2-a36d-c1e3ea50dc0c` |
+| 05:26:40 | `GET /telemetria/PL-001` → 200 | `ed155716-7549-445d-944e-f3536cd383c7` | `246ef8e9-630a-47c9-b2b3-160de20112d6` |
+| 05:26:44 | `GET /telemetria/PL-002` → 200 | `473e5ef3-6575-46d3-834c-e0a02346a40f` | `41c90809-f767-4de5-bd31-2881b3a31444` |
+| 05:26:47 | `GET /telemetria/PL-002` → 200 | `70613fed-383d-4582-a324-5bbd38a1b605` | `97b9590d-81c7-4d09-9374-122d0b9ccd2a` |
+
+Nuestro `requestId` es el mismo `X-Request-Id` que recibió el cliente en la respuesta de
+`POST /alertas`. Las alertas coinciden con la prueba local: `PL-001-BB-01` y `PL-003-BB-03`
+críticas por temperatura y `PL-001-PS-07` por caída de potencia. Cada lote siguiente las
+actualizó en lugar de duplicarlas (ocurrencias 5 → 10 → 15 → 20 para `PL-001-BB-01`).
 
 ## 7. EC2 (Componente B)
 
-La instancia sigue con la versión del Avance 1 y `TELEMETRIA_URL` vacía. La actualización está
-**pendiente de aprobación** y se hará por SSM, sin abrir puertos:
+Actualizada el 2 dic 2026 a las 05:25 UTC (00:25 en Colombia) a la versión 1.1.0 (`main`,
+`1133563`), por SSM y sin abrir puertos. `/health` respondió `disponible`, versión 1.1.0, a los
+3 s del reinicio de la API. Los contenedores de PostgreSQL y Caddy no se reiniciaron (`Up 30
+hours`) y el volumen de datos no se tocó. El repositorio de la instancia estaba en *detached
+HEAD*; `git pull --ff-only origin main` lo avanzó igual (ver [operación](operacion.md)).
 
 ```bash
 export AWS_PROFILE=infraestructuras AWS_REGION=us-east-2
 I=i-00c45cd7c9644c74b
-aws sts get-caller-identity
 aws ssm send-command --instance-ids $I --document-name AWS-RunShellScript --parameters 'commands=[
-  "cd /opt/voltrix-alertas && git fetch origin && git checkout <rama> && git pull --ff-only",
+  "cd /opt/voltrix-alertas && git -c safe.directory=* pull --ff-only origin main",
   "sed -i \"s|^TELEMETRIA_URL=.*|TELEMETRIA_URL=http://18.188.183.183:8080|\" .env",
   "docker compose --env-file .env -f deploy/compose/docker-compose.yml up -d --build --wait"]'
-curl -s https://voltrix-alertas.inmemorialake.dev/health        # version 1.1.0
+curl -s https://voltrix-alertas.inmemorialake.dev/health     # {"estado":"disponible",...,"version":"1.1.0"}
 
-# Durante la tanda de consumo (10 POST /alertas con plantaId PL-001/2/3 desde fuera):
+# Memoria durante la tanda de consumo (20 muestras, una cada ~3 s):
 aws ssm send-command --instance-ids $I --document-name AWS-RunShellScript --parameters \
-  'commands=["for i in $(seq 15); do date -u; docker stats --no-stream; free -m; sleep 2; done"]'
-aws ssm send-command --instance-ids $I --document-name AWS-RunShellScript --parameters \
-  'commands=["cd /opt/voltrix-alertas && docker compose -f deploy/compose/docker-compose.yml logs api | grep -E \"consumo telemetría|lote evaluado\""]'
+  'commands=["for i in $(seq 20); do date -u; docker stats --no-stream; free -m; sleep 2; done"]'
 # La salida se lee con: aws ssm get-command-invocation --command-id <id> --instance-id $I
 ```
+
+**Memoria durante la prueba de consumo** (t3.micro, 909 MiB de RAM visibles y 1 GiB de swap;
+[consumo-equipo-2-ec2-memoria.txt](evidencia/consumo-equipo-2-ec2-memoria.txt)):
+
+| Contenedor | Límite | Mínimo | Máximo |
+| --- | --- | --- | --- |
+| api | 384 MiB | 51,3 MiB | 66,5 MiB |
+| db (PostgreSQL) | 256 MiB | 22,3 MiB | 24,5 MiB |
+| caddy | 64 MiB | 16,5 MiB | 17,2 MiB |
+
+La memoria disponible de la instancia nunca bajó de 417 MiB y el swap usado se mantuvo fijo en
+87 MiB: la prueba no presionó la memoria.
 
 ## 8. Floci EKS (Componente A)
 
@@ -327,19 +360,16 @@ Se resolvió con `terraform import aws_eks_cluster.this voltrix-alertas` y un nu
 
 | Estado | Enlace a evidencia | Bloqueo o próxima acción |
 | --- | --- | --- |
-| En curso | https://github.com/Inmemorialake/Voltrix-alertas-notificaciones/blob/main/docs/avance-2.md | Falta actualizar nuestra EC2 a la versión 1.1.0 y repetir allí el consumo del Equipo 2 con docker stats y free -m |
-
-Cuando la sección 7 esté hecha, cambiar el estado a **Entregada** y vaciar «Bloqueo o próxima acción».
+| Entregada | https://github.com/Inmemorialake/Voltrix-alertas-notificaciones/blob/main/docs/avance-2.md | (vacío) |
 
 **Pestaña «Integraciones»**, fila «3 · Alertas y Notificaciones → 2 · Telemetría de Plantas»:
 
 | Estado | Evidencia de la llamada | Evidencia de memoria | Bloqueo o próxima acción |
 | --- | --- | --- | --- |
-| Programada | 1 dic 2026: GET /telemetria/{PL-001, PL-002, PL-003} con X-Equipo-Consumidor: equipo-3 desde el compose local y desde 2 réplicas en Floci; logs con requestId y requestIdRemoto en docs/evidencia/ del repositorio | Pendiente en EC2 (en local: API ~54 MiB, BD ~23 MiB) | Repetir desde nuestra EC2. Pedir al Equipo 2: arreglar el filtro tipoActivo (PL-001: 11 de 106 lecturas de paneles, 0 de 10 de baterías), emitir velocidad_viento de las turbinas y revisar lecturas repetidas con la misma fechaHora (PL-001-PS-07) |
+| Verificada | 2 dic 2026 05:26 UTC: 10 GET /telemetria/{PL-001, PL-002, PL-003} desde nuestra EC2 con X-Equipo-Consumidor: equipo-3, todas 200; logs con requestId y X-Request-Id del Equipo 2 en docs/evidencia/consumo-equipo-2-ec2.jsonl | docker stats y free -m durante la prueba: API máx. 66,5 MiB de 384, BD máx. 24,5 MiB de 256, memoria disponible mín. 417 MiB (docs/evidencia/consumo-equipo-2-ec2-memoria.txt) | Pedido al Equipo 2: corregir el filtro tipoActivo (PL-001: 11 de 106 lecturas de paneles, 0 de 10 de baterías), emitir velocidad_viento de las turbinas y revisar lecturas repetidas con la misma fechaHora |
 
-Pasar a **Verificada** cuando exista la evidencia desde nuestra EC2. La fila del Directorio no
-cambia (misma URL base, contrato y `/health`); solo «Última actualización» pasa a la fecha del
-despliegue en EC2.
+**Pestaña «Directorio»**, fila del Equipo 3: solo cambia «Última actualización» a `2026-12-02`.
+URL base, contrato y `/health` siguen iguales.
 
 ## 10. Limitaciones
 

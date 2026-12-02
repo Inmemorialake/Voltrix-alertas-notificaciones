@@ -56,10 +56,12 @@ Si `aws ssm describe-instance-information` no lista la instancia (agente sin reg
 En la instancia:
 
 ```bash
-sudo git pull --ff-only
+sudo git -c safe.directory='*' pull --ff-only origin main
 $C up -d --build --wait
 curl -s localhost:8080/health
 ```
+
+El clon de la instancia puede estar en *detached HEAD* (así estaba el 2 dic 2026), y entonces `git pull` sin argumentos falla; por eso se nombra `origin main`. Si `TELEMETRIA_URL` cambia, edítela en `/opt/voltrix-alertas/.env` antes del `up`. El procedimiento completo por SSM, tal como se usó en el Avance 2, está en [avance-2.md §7](avance-2.md#7-ec2-componente-b).
 
 Sin SSH, use SSM (arriba). Como último recurso, `terraform apply -replace=aws_instance.api` crea una instancia nueva que clona `main`. La Elastic IP se reasocia, así que la URL no cambia.
 
