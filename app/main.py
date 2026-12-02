@@ -31,7 +31,7 @@ from app.modelos import (
     SolicitudEvaluacion,
 )
 from app.repositorio import BaseDatosNoDisponible, FiltrosEstado, RepositorioAlertas, RepositorioPostgres
-from app.telemetria import ClienteTelemetria, DependenciaFallida
+from app.telemetria import ClienteTelemetria, DependenciaFallida, VentanaDemasiadoGrande
 
 log = logging.getLogger("alertas.api")
 
@@ -132,6 +132,9 @@ def create_app(
             except DependenciaFallida as exc:
                 raise ErrorApi(502, "DEPENDENCIA_FALLIDA", exc.mensaje,
                                [{"campo": "equipo-2", "problema": exc.problema}]) from exc
+            except VentanaDemasiadoGrande as exc:
+                raise ErrorApi(400, "SOLICITUD_INVALIDA", "La solicitud no cumple el contrato.",
+                               [{"campo": "hasta", "problema": str(exc)}]) from exc
 
         n_workers = 1 if modo == "secuencial" else (workers or config.workers)
         t0 = time.perf_counter()
