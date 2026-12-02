@@ -175,7 +175,7 @@ Notas de operación:
 | `/health` | <https://voltrix-alertas.inmemorialake.dev/health> |
 | Contrato | <https://voltrix-alertas.inmemorialake.dev/openapi.yaml> |
 | IP (Elastic IP) | `3.151.244.68`; registro `A` DNS-only en Cloudflare |
-| Desplegado | 26 nov 2026; `/health` respondió `disponible` a los 100 s del arranque |
+| Desplegado | 26 nov 2026; `/health` respondió `disponible` a los 100 s del arranque. Actualizado a la versión 1.1.0 el 2 dic 2026, con `TELEMETRIA_URL` del Equipo 2 |
 
 ### HTTPS
 
@@ -278,7 +278,7 @@ aws iam list-roles   # con el operador: AccessDenied (mínimo privilegio)
 | --- | --- | --- |
 | 19 nov 2026 | Diseño y contrato OpenAPI | Entregado |
 | 26 nov 2026 | Avance 1: esqueleto en EC2 y clúster en Floci EKS | Entregado |
-| 3 dic 2026 | Avance 2: versiones secuencial y paralela, benchmark, 2 réplicas, consumo real | En curso: falta actualizar la EC2 ([detalle](docs/avance-2.md#1-lista-de-verificación)) |
+| 3 dic 2026 | Avance 2: versiones secuencial y paralela, benchmark, 2 réplicas, consumo real | Completo ([evidencia](docs/avance-2.md#1-lista-de-verificación)) |
 | 10 dic 2026 | Entrega final y sustentación | Pendiente |
 
 ## Equipo 3
