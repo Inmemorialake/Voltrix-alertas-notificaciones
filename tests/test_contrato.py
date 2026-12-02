@@ -10,7 +10,7 @@ import pytest
 
 from app.config import Config
 from app.main import create_app
-from conftest import RAIZ, RepositorioFalso, solo_en_proceso
+from conftest import BASE_URL, RAIZ, RepositorioFalso, solo_en_proceso
 
 LECTURA_BB = {"plantaId": "PL-002", "activoId": "PL-002-BB-01", "tipoActivo": "banco_baterias",
               "metrica": "temperatura", "unidad": "C"}
@@ -109,7 +109,8 @@ def test_evaluar_desde_telemetria(cliente, validar):
     cuerpo = {"plantaId": "PL-002", "desde": "2026-11-25T12:00:00Z", "hasta": "2026-11-25T13:00:00Z"}
     resp = validar(cliente.post("/alertas", json=cuerpo))
     assert resp.status_code == 200
-    assert resp.json()["lecturasEvaluadas"] > 0
+    if not BASE_URL:  # en proceso hay lecturas de ejemplo; contra un servicio real depende del Equipo 2
+        assert resp.json()["lecturasEvaluadas"] > 0
 
 
 @pytest.mark.parametrize(
@@ -149,6 +150,9 @@ def test_equipo_consumidor_invalido_400(cliente, validar):
 
 
 # ----------------------------- GET /alertas/estado ------------------------------
+# Las cuentas exactas dependen de que la base tenga solo la semilla: contra un servicio real,
+# los POST de esta suite y el uso previo agregan alertas. Allí se valida la semántica (abajo).
+@solo_en_proceso
 def test_estado_por_defecto_solo_activas(cliente, validar):
     cuerpo = validar(cliente.get("/alertas/estado", headers={"X-Equipo-Consumidor": "equipo-6"})).json()
     assert cuerpo["totalActivas"] == 4
@@ -174,6 +178,7 @@ def test_estado_por_defecto_solo_activas(cliente, validar):
         ("plantaId=PL-999", 0, set()),
     ],
 )
+@solo_en_proceso
 def test_estado_filtros(cliente, validar, query, total, ids):
     cuerpo = validar(cliente.get(f"/alertas/estado?{query}")).json()
     assert cuerpo["total"] == total
@@ -181,6 +186,7 @@ def test_estado_filtros(cliente, validar, query, total, ids):
         assert {d["id"] for d in cuerpo["datos"]} == ids
 
 
+@solo_en_proceso
 def test_estado_paginacion(cliente, validar):
     completo = cliente.get("/alertas/estado?estado=todas").json()["datos"]
     pagina = validar(cliente.get("/alertas/estado?estado=todas&limit=2&offset=2")).json()
@@ -188,6 +194,34 @@ def test_estado_paginacion(cliente, validar):
     assert [d["id"] for d in pagina["datos"]] == [d["id"] for d in completo[2:4]]
     # resumenPorActivo no se pagina.
     assert len(pagina["resumenPorActivo"]) == 3
+
+
+@pytest.mark.parametrize(
+    ("query", "cumple"),
+    [
+        ("", lambda d: d["estado"] == "activa"),
+        ("plantaId=PL-041", lambda d: d["plantaId"] == "PL-041" and d["estado"] == "activa"),
+        ("activoId=PL-002-BB-01&estado=todas", lambda d: d["activoId"] == "PL-002-BB-01"),
+        ("severidad=critica", lambda d: d["severidad"] == "critica" and d["estado"] == "activa"),
+        ("estado=resuelta", lambda d: d["estado"] == "resuelta"),
+        ("plantaId=PL-999", lambda d: False),
+    ],
+)
+def test_estado_filtros_semantica(cliente, validar, query, cumple):
+    """Vale en proceso y contra un servicio real con datos previos."""
+    cuerpo = validar(cliente.get(f"/alertas/estado?{query}&limit=200")).json()
+    assert all(cumple(d) for d in cuerpo["datos"])
+    assert cuerpo["total"] >= len(cuerpo["datos"])
+    assert cuerpo["totalActivas"] == sum(cuerpo["porSeveridad"].values()) == sum(
+        r["activas"] for r in cuerpo["resumenPorActivo"])
+
+
+def test_estado_paginacion_consistente(cliente, validar):
+    completo = validar(cliente.get("/alertas/estado?estado=todas&limit=200")).json()
+    pagina = validar(cliente.get("/alertas/estado?estado=todas&limit=2&offset=2")).json()
+    assert pagina["total"] == completo["total"]
+    assert [d["id"] for d in pagina["datos"]] == [d["id"] for d in completo["datos"][2:4]]
+    assert pagina["resumenPorActivo"] == completo["resumenPorActivo"]  # no se pagina
 
 
 @pytest.mark.parametrize("query", ["limit=0", "limit=201", "offset=-1", "severidad=media", "estado=x", "plantaId=PL%20001"])

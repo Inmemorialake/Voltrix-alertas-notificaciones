@@ -1,0 +1,57 @@
+$ kubectl get nodes
+NAME                               STATUS   ROLES                  AGE     VERSION
+i-73996817b4133fc2b.ec2.internal   Ready    control-plane,master   2m59s   v1.33.1+k3s1
+
+$ kubectl -n voltrix-alertas get deploy,pods,svc -o wide
+NAME                          READY   UP-TO-DATE   AVAILABLE   AGE   CONTAINERS   IMAGES                  SELECTOR
+deployment.apps/alertas-api   2/2     2            2           35s   api          voltrix-alertas:1.1.0   app.kubernetes.io/name=alertas-api
+deployment.apps/db            1/1     1            1           35s   postgres     postgres:16-alpine      app.kubernetes.io/name=db
+
+NAME                               READY   STATUS    RESTARTS   AGE   IP          NODE                               NOMINATED NODE   READINESS GATES
+pod/alertas-api-7cdcfb64fc-bx9v6   1/1     Running   0          35s   10.42.0.5   i-73996817b4133fc2b.ec2.internal   <none>           <none>
+pod/alertas-api-7cdcfb64fc-n9ln7   1/1     Running   0          35s   10.42.0.4   i-73996817b4133fc2b.ec2.internal   <none>           <none>
+pod/db-75c5cc4f64-ptdlb            1/1     Running   0          35s   10.42.0.6   i-73996817b4133fc2b.ec2.internal   <none>           <none>
+
+NAME                  TYPE        CLUSTER-IP       EXTERNAL-IP   PORT(S)    AGE   SELECTOR
+service/alertas-api   ClusterIP   10.100.162.234   <none>        8080/TCP   35s   app.kubernetes.io/name=alertas-api
+service/db            ClusterIP   10.100.206.245   <none>        5432/TCP   35s   app.kubernetes.io/name=db
+
+$ kubectl -n voltrix-alertas get deploy alertas-api -o jsonpath=imagen/réplicas
+voltrix-alertas:1.1.0 replicas=2/2
+
+$ kubectl -n voltrix-alertas get configmap alertas-config -o jsonpath={.data}
+{"COLA_MAX":"2000","DESPACHADORES":"4","LATENCIA_DESPACHO_MS":"20","MAX_CONCURRENCIA":"16","NIVEL_LOG":"INFO","TELEMETRIA_URL":"http://18.188.183.183:8080","WORKERS":"4"}
+
+$ aws eks describe-cluster --name voltrix-alertas --query cluster.[status,version,roleArn]
+ACTIVE	1.33	arn:aws:iam::000000000000:role/voltrix-alertas-cluster
+
+$ aws iam list-roles   # con el usuario operador: debe negarse (mínimo privilegio)
+
+aws: [ERROR]: An error occurred (AccessDenied) when calling the ListRoles operation: User is not authorized to perform: iam:ListRoles
+
+$ kubectl -n voltrix-alertas port-forward svc/alertas-api 18081:8080 &   (y uno por pod: 18082 → alertas-api-7cdcfb64fc-bx9v6, 18083 → alertas-api-7cdcfb64fc-n9ln7)
+$ curl -s localhost:18081/health
+{"estado":"disponible","baseDatos":"ok","version":"1.1.0","tiempoActivoSeg":52}
+
+$ curl -s -X POST 'localhost:18082/alertas?modo=paralelo' -H 'X-Equipo-Consumidor: equipo-3' -d '{"plantaId":"PL-003","desde":"2026-11-18T00:00:00Z","hasta":"2026-12-02T00:00:00Z"}'
+{'lecturasEvaluadas': 80, 'alertasNuevas': 1, 'alertasActualizadas': 0, 'metricas': {'modo': 'paralelo', 'workers': 4, 'elementos': 80, 'duracionMs': 26}} [('ALR-20261201-1d5ed4a5', 'PL-003-BB-03', 'critica', 5)]
+
+$ curl -s -X POST 'localhost:18083/alertas?modo=paralelo' -H 'X-Equipo-Consumidor: equipo-3' -d '{"plantaId":"PL-003","desde":"2026-11-18T00:00:00Z","hasta":"2026-12-02T00:00:00Z"}'
+{'lecturasEvaluadas': 80, 'alertasNuevas': 0, 'alertasActualizadas': 1, 'metricas': {'modo': 'paralelo', 'workers': 4, 'elementos': 80, 'duracionMs': 27}} [('ALR-20261201-1d5ed4a5', 'PL-003-BB-03', 'critica', 10)]
+
+# Las 2 réplicas guardan a la vez la misma alerta nueva (mismo lote, 8 peticiones simultáneas, 4 por réplica)
+18083:200 18083:200 18083:200 18083:200 18082:200 18082:200 18082:200 18082:200 $ curl -s "localhost:18081/alertas/estado?activoId=PL-777-BB-01&estado=todas"
+total 1 [('ALR-20261201-eca3a6ba', 'critica', 'activa', 24)]
+# 8 lotes de 3 violaciones → 1 sola fila activa con 24 ocurrencias: el índice único parcial y ON CONFLICT unen lo que escriben las 2 réplicas.
+
+# Logs de cada réplica (consumo del Equipo 2 y lotes evaluados)
+$ kubectl -n voltrix-alertas logs alertas-api-7cdcfb64fc-bx9v6 | grep -E 'consumo telemetría|lote evaluado'
+{"ts": "2026-12-02T02:40:07.345+00:00", "nivel": "INFO", "logger": "alertas.telemetria", "mensaje": "consumo telemetría", "requestId": "1aef5edf-e83d-4db2-a9be-a8f7f05f5a96", "equipoConsumidor": "equipo-3", "destino": "equipo-2", "metodo": "GET", "ruta": "/telemetria/PL-003", "offset": 0, "status": 200, "requestIdRemoto": "434dbc8c-1983-4cd3-a309-5db175c2fc00", "xNextOffset": null, "duracionMs": 261.64, "intento": 1}
+{"ts": "2026-12-02T02:40:07.372+00:00", "nivel": "INFO", "logger": "alertas.api", "mensaje": "lote evaluado", "requestId": "1aef5edf-e83d-4db2-a9be-a8f7f05f5a96", "loteId": "ea3b4248-505b-42bf-a025-04bfe4518b93", "modo": "paralelo", "workers": 4, "elementos": 80, "duracionMs": 26, "alertasNuevas": 1, "duplicadasEvitadas": 0, "origen": "telemetria"}
+{"ts": "2026-12-02T02:40:07.676+00:00", "nivel": "INFO", "logger": "alertas.api", "mensaje": "lote evaluado", "requestId": "a2c25ca3-e8e8-40e6-977b-d8fd64d8df91", "loteId": "bf130e68-ca61-41d2-8537-b3a5b8d92b08", "modo": "paralelo", "workers": 4, "elementos": 3, "duracionMs": 32, "alertasNuevas": 0, "duplicadasEvitadas": 1, "origen": "cuerpo"}
+{"ts": "2026-12-02T02:40:07.677+00:00", "nivel": "INFO", "logger": "alertas.api", "mensaje": "lote evaluado", "requestId": "4fa61a9c-7cae-4079-90cb-6aab2b2620cf", "loteId": "f8900f6f-a193-47af-9eff-b3c241f7d9b4", "modo": "paralelo", "workers": 4, "elementos": 3, "duracionMs": 35, "alertasNuevas": 0, "duplicadasEvitadas": 1, "origen": "cuerpo"}
+$ kubectl -n voltrix-alertas logs alertas-api-7cdcfb64fc-n9ln7 | grep -E 'consumo telemetría|lote evaluado'
+{"ts": "2026-12-02T02:40:07.598+00:00", "nivel": "INFO", "logger": "alertas.telemetria", "mensaje": "consumo telemetría", "requestId": "f42c97dc-e3ad-44f6-90ab-e29883c9df6e", "equipoConsumidor": "equipo-3", "destino": "equipo-2", "metodo": "GET", "ruta": "/telemetria/PL-003", "offset": 0, "status": 200, "requestIdRemoto": "2603c34d-20e6-459a-9c24-3eeed1e2a733", "xNextOffset": null, "duracionMs": 192.76, "intento": 1}
+{"ts": "2026-12-02T02:40:07.626+00:00", "nivel": "INFO", "logger": "alertas.api", "mensaje": "lote evaluado", "requestId": "f42c97dc-e3ad-44f6-90ab-e29883c9df6e", "loteId": "f5a32cda-7344-4549-94ad-09bb9b5a8e81", "modo": "paralelo", "workers": 4, "elementos": 80, "duracionMs": 27, "alertasNuevas": 0, "duplicadasEvitadas": 1, "origen": "telemetria"}
+{"ts": "2026-12-02T02:40:07.670+00:00", "nivel": "INFO", "logger": "alertas.api", "mensaje": "lote evaluado", "requestId": "b987eade-81c3-4128-a9eb-a46fcc918748", "loteId": "37092788-5f6a-476b-9b27-9c8bb3456951", "modo": "paralelo", "workers": 4, "elementos": 3, "duracionMs": 30, "alertasNuevas": 1, "duplicadasEvitadas": 0, "origen": "cuerpo"}
+{"ts": "2026-12-02T02:40:07.671+00:00", "nivel": "INFO", "logger": "alertas.api", "mensaje": "lote evaluado", "requestId": "99d9cac9-70a2-4bd3-88b1-a798c0f073c9", "loteId": "c967d1bf-0e0a-4f99-a75b-d6743f9f12de", "modo": "paralelo", "workers": 4, "elementos": 3, "duracionMs": 27, "alertasNuevas": 0, "duplicadasEvitadas": 1, "origen": "cuerpo"}

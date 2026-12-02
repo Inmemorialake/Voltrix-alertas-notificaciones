@@ -9,7 +9,8 @@ Profesor: Manuel Alejandro Pastrana Pardo, PhD.
 
 - Recibe lotes de lecturas (en el cuerpo de la petición o traídas desde Telemetría de Plantas) y las evalúa en paralelo con N workers.
 - Detecta sobrecalentamiento de baterías, caída de generación de paneles y viento fuera de rango en turbinas.
-- Consolida las violaciones del lote en un registro compartido protegido con locks por franja.
+- Protege los recursos compartidos con control explícito de concurrencia: el contador de violaciones y el registro de alertas del lote con locks por franja, y la cola de notificaciones con `queue.Queue` acotada (429 si se llena).
+- Un pool de despachadores guarda cada alerta y envía su notificación (envío simulado con latencia declarada), en paralelo.
 - Entre réplicas, evita duplicados con un índice único parcial en PostgreSQL y `INSERT ... ON CONFLICT`.
 
 ## Lugar en el sistema
@@ -38,6 +39,7 @@ Contrato completo: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.0.3, también en [`
 
 - [Diseño de la solución](docs/diseno.md): arquitectura, modelo de datos, concurrencia y benchmark. Es la única versión vigente; no se mantiene copia en Word.
 - [Avance 1](docs/avance-1.md): qué se entregó, evidencia medida y pendientes.
+- [Avance 2](docs/avance-2.md): benchmark, condición de carrera, consumo real del Equipo 2, Floci y limitaciones.
 - [Operación](docs/operacion.md): actualizar, revisar y apagar los despliegues; problemas conocidos.
 - [Decisiones técnicas](docs/decisiones.md): qué se decidió al implementar y por qué.
 - [Colección de Postman](postman/README.md): 16 peticiones con pruebas automáticas y entornos EC2, túnel y local.
@@ -57,7 +59,7 @@ Python 3.12 · FastAPI · Uvicorn · `concurrent.futures` / `threading` · Postg
 ├── postman/            # Colección y entornos de Postman
 ├── app/                # Código del servicio (FastAPI) y migraciones SQL
 ├── tests/              # Pruebas que validan las respuestas contra openapi.yaml
-├── bench/              # Benchmark local y resultados preliminares
+├── bench/              # Benchmark (un comando), generador de datos y resultados
 ├── Dockerfile          # Imagen multi-stage, usuario no root
 ├── deploy/
 │   ├── compose/        # docker-compose para EC2 (api + db)
@@ -89,8 +91,11 @@ Configuración, solo por variables de entorno (ver [`.env.example`](.env.example
 | Variable | Defecto | Uso |
 | --- | --- | --- |
 | `DATABASE_URL` | `postgresql://voltrix:voltrix@localhost:5432/alertas` | PostgreSQL. En compose se arma con `POSTGRES_*`. |
-| `TELEMETRIA_URL` | vacía | URL base de Telemetría (Equipo 2). Vacía: `POST /alertas` con `plantaId` usa lecturas de ejemplo. |
-| `WORKERS` | `4` | Workers por defecto en `modo=paralelo`. |
+| `TELEMETRIA_URL` | vacía | URL base de Telemetría (Equipo 2): `http://18.188.183.183:8080`. Vacía: `POST /alertas` con `plantaId` usa lecturas de ejemplo. |
+| `WORKERS` | `4` | Hilos de evaluación por defecto en `modo=paralelo`. |
+| `DESPACHADORES` | `4` | Hilos que guardan cada alerta (`INSERT ... ON CONFLICT`) y envían su notificación. |
+| `COLA_MAX` | `2000` | Capacidad de la cola de notificaciones; un lote que no cabe completo recibe `429 SOBRECARGA`. |
+| `LATENCIA_DESPACHO_MS` | `20` | Latencia **simulada** del envío de cada notificación (no se envían correos ni SMS). |
 | `MAX_CONCURRENCIA` | `16` | Peticiones simultáneas antes de responder `429 SOBRECARGA` (no cuenta `/health` ni `/openapi.yaml`). |
 
 Al arrancar, la API aplica las migraciones de [`app/migraciones/`](app/migraciones) (tablas `umbral` y `alerta`, índice único parcial y datos semilla). Usa un advisory lock, así que varias réplicas pueden arrancar a la vez.
@@ -103,13 +108,24 @@ uv venv -p 3.12 .venv && uv pip install -p .venv/bin/python -r requirements-dev.
 VOLTRIX_BASE_URL=http://localhost:8080 .venv/bin/pytest   # contra el servicio levantado (local o EC2)
 ```
 
-Las pruebas validan cada respuesta contra [`openapi.yaml`](openapi.yaml) con `openapi-core`: códigos, esquemas y encabezados. Cubren las respuestas 200, 400, 429 y 503.
+Las pruebas validan cada respuesta contra [`openapi.yaml`](openapi.yaml) con `openapi-core`: códigos, esquemas y encabezados. Cubren las respuestas 200, 400, 429, 502 y 503, el cliente de Telemetría contra un servidor simulado y una prueba de propiedad (Hypothesis) que compara el modo paralelo con el secuencial. Contra un servicio real se omiten las que necesitan la base de datos solo con la semilla.
 
 ### Avance 2
 
-El modo secuencial y el paralelo evalúan los mismos umbrales y guardan las alertas en PostgreSQL.
-El resultado queda disponible en `GET /alertas/estado`. La prueba de carrera, la configuración de
-las mediciones y la evidencia están en [Avance 2](docs/avance-2.md).
+`modo=secuencial` es la línea base; `modo=paralelo`, la versión con control de concurrencia. Ambos guardan las mismas alertas en PostgreSQL. Resultados medidos en [docs/avance-2.md](docs/avance-2.md):
+
+| Medición (lote de 5 000 lecturas, 98 alertas) | Secuencial | Paralelo | Speedup |
+| --- | --- | --- | --- |
+| Punta a punta con PostgreSQL, 8 workers, despacho simulado de 20 ms | 2.275 ms | 323 ms | ×7,04 |
+| Punta a punta con PostgreSQL, 8 workers, sin latencia simulada | 228 ms | 46 ms | ×4,96 |
+| A través de la API (`duracionMs`), 4 despachadores | 2.229 ms | 571 ms | ×3,90 |
+
+La versión sin locks (solo en el benchmark, con una pausa declarada de 1 ms) produjo 50 notificaciones duplicadas y 5 alertas perdidas en 30 corridas de punta a punta; la versión con locks, ninguna.
+
+```bash
+.venv/bin/python -m bench.benchmark          # todo: CPU, carrera y punta a punta (~2 min, usa Docker)
+.venv/bin/python -m bench.medir_api http://localhost:8080   # a través de la API levantada
+```
 
 ## Desplegar en EC2 (Componente B)
 
@@ -168,6 +184,13 @@ Todo el dominio `.dev` está en la lista HSTS precargada de los navegadores: Chr
 ## Crear el clúster en Floci EKS (Componente A)
 
 Requisitos: Docker **rootful** (Floci arranca un contenedor `rancher/k3s` por clúster a través del socket), AWS CLI v2 y kubectl. Terraform es opcional: si falta, el script usa la imagen `hashicorp/terraform`.
+
+Tenga en cuenta:
+
+- **Floci corre en el equipo local de quien ejecuta `desplegar.sh`**, no en AWS: el clúster, los pods y la base de datos viven en los contenedores de ese equipo y se apagan con él.
+- **La base de datos de Floci usa `emptyDir` y no persiste**: los datos se pierden cuando se reinicia o se reemplaza el pod de PostgreSQL.
+- **El Service es `ClusterIP`**, sin IP externa: se alcanza solo desde el clúster, por eso las pruebas usan `kubectl port-forward`.
+- Floci guarda el clúster en un volumen persistente. Si al volver a desplegar falla con `Cluster already exists`, vea [operación](docs/operacion.md#floci-eks).
 
 ```bash
 deploy/iac/floci/desplegar.sh            # Floci + Terraform + kubeconfig + imagen + manifiestos
@@ -242,7 +265,7 @@ Floci EKS:
 
 ```bash
 kubectl get nodes
-kubectl -n voltrix-alertas get deploy,pods,svc            # 2/2 réplicas de alertas-api
+kubectl -n voltrix-alertas get deploy,pods,svc            # 2/2 réplicas de alertas-api (imagen 1.1.0)
 kubectl -n voltrix-alertas port-forward svc/alertas-api 18080:8080 &
 curl -s localhost:18080/health
 aws eks describe-cluster --name voltrix-alertas --query 'cluster.[status,version,roleArn]'
@@ -255,7 +278,7 @@ aws iam list-roles   # con el operador: AccessDenied (mínimo privilegio)
 | --- | --- | --- |
 | 19 nov 2026 | Diseño y contrato OpenAPI | Entregado |
 | 26 nov 2026 | Avance 1: esqueleto en EC2 y clúster en Floci EKS | Entregado |
-| 3 dic 2026 | Avance 2: versiones secuencial y paralela, benchmark, 2 réplicas, consumo real | Pendiente |
+| 3 dic 2026 | Avance 2: versiones secuencial y paralela, benchmark, 2 réplicas, consumo real | En curso: falta actualizar la EC2 ([detalle](docs/avance-2.md#1-lista-de-verificación)) |
 | 10 dic 2026 | Entrega final y sustentación | Pendiente |
 
 ## Equipo 3

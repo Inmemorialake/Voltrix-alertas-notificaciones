@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from app.concurrencia import RegistroPorFranjas
+from app.concurrencia import Registro, RegistroPorFranjas
 from app.modelos import Alerta, LecturaEntrada
 
 
@@ -117,31 +117,32 @@ def agrupar(detecciones: list[Deteccion]) -> dict[tuple[str, str, str], list[Det
     return grupos
 
 
+def construir_alerta(clave_alerta: tuple[str, str, str], dets: list[Deteccion]) -> Alerta:
+    activo, metrica, severidad = clave_alerta
+    umbral = dets[0].umbral
+    # Orden estable: el orden de llegada desempata fechas iguales.
+    dets = sorted(dets, key=lambda d: d.fecha)
+    primera = dets[0].fecha.astimezone(timezone.utc)
+    return Alerta(
+        id=f"ALR-{primera:%Y%m%d}-{uuid.uuid4().hex[:8]}",
+        plantaId=dets[-1].plantaId,
+        activoId=activo,
+        tipoActivo=umbral.tipo_activo,
+        metrica=metrica,
+        valorObservado=dets[-1].valor,
+        umbralAplicado=dets[-1].umbral_aplicado,
+        severidad=severidad,
+        estado="activa",
+        ocurrencias=len(dets),
+        primeraDeteccion=primera,
+        ultimaDeteccion=dets[-1].fecha.astimezone(timezone.utc),
+    )
+
+
 def construir_alertas(grupos: dict[tuple[str, str, str], list[Deteccion]]) -> list[Alerta]:
-    alertas = []
-    for (activo, metrica, severidad), dets in sorted(grupos.items()):
-        umbral = dets[0].umbral
-        if len(dets) < umbral.lecturas_minimas:
-            continue
-        dets.sort(key=lambda d: d.fecha)
-        primera = dets[0].fecha.astimezone(timezone.utc)
-        alertas.append(
-            Alerta(
-                id=f"ALR-{primera:%Y%m%d}-{uuid.uuid4().hex[:8]}",
-                plantaId=dets[-1].plantaId,
-                activoId=activo,
-                tipoActivo=umbral.tipo_activo,
-                metrica=metrica,
-                valorObservado=dets[-1].valor,
-                umbralAplicado=dets[-1].umbral_aplicado,
-                severidad=severidad,
-                estado="activa",
-                ocurrencias=len(dets),
-                primeraDeteccion=primera,
-                ultimaDeteccion=dets[-1].fecha.astimezone(timezone.utc),
-            )
-        )
-    return alertas
+    """Una alerta por clave con al menos `lecturasMinimas` violaciones (versión secuencial)."""
+    return [construir_alerta(k, dets) for k, dets in sorted(grupos.items())
+            if len(dets) >= dets[0].umbral.lecturas_minimas]
 
 
 class Evaluador(ABC):
@@ -162,32 +163,37 @@ class EvaluadorSecuencial(Evaluador):
 
 
 class EvaluadorParalelo(Evaluador):
-    """Evalúa bloques y combina violaciones bajo locks por franja."""
+    """Versión C: N hilos evalúan bloques y registran violaciones bajo locks por franja.
+
+    Cada worker detecta las violaciones de su bloque y las suma al registro compartido. Sumar
+    al contador y comprobar-y-crear la alerta ocurren bajo el lock de franja de la clave, así
+    que cada clave se crea (y se notifica) una sola vez y ningún bloque se pierde.
+    """
 
     modo = "paralelo"
 
     def evaluar(self, lecturas: list[LecturaEntrada], workers: int) -> ResultadoLote:
         return self.evaluar_con_registro(lecturas, workers, RegistroPorFranjas())
 
-    def evaluar_con_registro(
-        self, lecturas: list[LecturaEntrada], workers: int, registro: RegistroPorFranjas[Deteccion]
-    ) -> ResultadoLote:
+    def evaluar_con_registro(self, lecturas: list[LecturaEntrada], workers: int, registro: Registro) -> ResultadoLote:
         if not lecturas:
             return ResultadoLote([], 0)
+        # La mediana de cada panel se calcula antes de repartir: todos los bloques usan la misma.
         medianas = calcular_medianas(lecturas)
         tamano = (len(lecturas) + workers - 1) // workers
         inicios = range(0, len(lecturas), tamano)
 
-        def evaluar_bloque(inicio: int) -> None:
+        def evaluar_bloque(inicio: int) -> list[tuple[str, str, str]]:
             grupos = agrupar(detectar(lecturas[inicio:inicio + tamano], medianas))
-            for llave, detecciones in grupos.items():
-                registro.agregar(llave, inicio, detecciones)
+            return [llave for llave, dets in grupos.items()
+                    if registro.registrar(llave, inicio, dets, dets[0].umbral.lecturas_minimas)]
 
         with ThreadPoolExecutor(max_workers=min(workers, len(inicios))) as executor:
-            for _ in executor.map(evaluar_bloque, inicios):
-                pass
+            creadas = [llave for bloque in executor.map(evaluar_bloque, inicios) for llave in bloque]
 
-        return ResultadoLote(construir_alertas(registro.grupos()), len(lecturas))
+        grupos = registro.grupos()
+        # Con el registro protegido cada clave aparece una vez; sin locks (versión B) puede repetirse.
+        return ResultadoLote([construir_alerta(k, grupos[k]) for k in sorted(creadas)], len(lecturas))
 
 
 EVALUADORES: dict[str, Evaluador] = {"secuencial": EvaluadorSecuencial(), "paralelo": EvaluadorParalelo()}
