@@ -1,0 +1,25 @@
+# docker stats durante la tanda de consumo real (compose local, 1 dic 2026, hora UTC)
+2026-12-02T02:35:10Z
+voltrix-alertas-api-1 54.91MiB / 384MiB 2.33%
+voltrix-alertas-db-1 23.16MiB / 256MiB 0.59%
+2026-12-02T02:35:13Z
+voltrix-alertas-api-1 54.05MiB / 384MiB 0.07%
+voltrix-alertas-db-1 22.68MiB / 256MiB 0.01%
+2026-12-02T02:35:16Z
+voltrix-alertas-api-1 54.03MiB / 384MiB 0.07%
+voltrix-alertas-db-1 22.21MiB / 256MiB 0.01%
+2026-12-02T02:35:19Z
+voltrix-alertas-api-1 54.03MiB / 384MiB 0.11%
+voltrix-alertas-db-1 21.95MiB / 256MiB 0.05%
+2026-12-02T02:35:23Z
+voltrix-alertas-api-1 54.03MiB / 384MiB 0.09%
+voltrix-alertas-db-1 22.2MiB / 256MiB 0.05%
+2026-12-02T02:35:26Z
+voltrix-alertas-api-1 54.29MiB / 384MiB 0.10%
+voltrix-alertas-db-1 21.95MiB / 256MiB 0.03%
+2026-12-02T02:35:29Z
+voltrix-alertas-api-1 54.04MiB / 384MiB 0.09%
+voltrix-alertas-db-1 21.95MiB / 256MiB 0.02%
+2026-12-02T02:35:32Z
+voltrix-alertas-api-1 54.03MiB / 384MiB 0.10%
+voltrix-alertas-db-1 21.98MiB / 256MiB 0.01%
