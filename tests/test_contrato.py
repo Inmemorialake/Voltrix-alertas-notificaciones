@@ -10,7 +10,7 @@ import pytest
 
 from app.config import Config
 from app.main import create_app
-from conftest import RAIZ, RepositorioFalso, solo_en_proceso
+from conftest import BASE_URL, RAIZ, RepositorioFalso, solo_en_proceso
 
 LECTURA_BB = {"plantaId": "PL-002", "activoId": "PL-002-BB-01", "tipoActivo": "banco_baterias",
               "metrica": "temperatura", "unidad": "C"}
@@ -109,7 +109,8 @@ def test_evaluar_desde_telemetria(cliente, validar):
     cuerpo = {"plantaId": "PL-002", "desde": "2026-11-25T12:00:00Z", "hasta": "2026-11-25T13:00:00Z"}
     resp = validar(cliente.post("/alertas", json=cuerpo))
     assert resp.status_code == 200
-    assert resp.json()["lecturasEvaluadas"] > 0
+    if not BASE_URL:  # en proceso hay lecturas de ejemplo; contra un servicio real depende del Equipo 2
+        assert resp.json()["lecturasEvaluadas"] > 0
 
 
 @pytest.mark.parametrize(
