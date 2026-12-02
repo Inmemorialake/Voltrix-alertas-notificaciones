@@ -13,6 +13,7 @@ data:
   COLA_MAX: "2000"
   # Latencia SIMULADA del envío de cada notificación.
   LATENCIA_DESPACHO_MS: "20"
-  # URL base de Telemetría de Plantas (Equipo 2). Vacía: lecturas de ejemplo.
-  TELEMETRIA_URL: ""
+  # URL base de Telemetría de Plantas (Equipo 2), la registrada en la hoja Coordinacion_Voltrix.
+  # Vacía: lecturas de ejemplo.
+  TELEMETRIA_URL: "http://18.188.183.183:8080"
   NIVEL_LOG: "INFO"
