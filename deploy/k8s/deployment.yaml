@@ -24,7 +24,7 @@ spec:
       containers:
         - name: api
           # Imagen construida con el Dockerfile del repo e importada al nodo (ver README).
-          image: voltrix-alertas:1.0.0
+          image: voltrix-alertas:1.1.0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

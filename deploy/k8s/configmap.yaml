@@ -8,6 +8,11 @@ data:
   WORKERS: "4"
   # Peticiones simultáneas antes de responder 429 SOBRECARGA.
   MAX_CONCURRENCIA: "16"
+  # Hilos despachadores y capacidad de la cola de notificaciones.
+  DESPACHADORES: "4"
+  COLA_MAX: "2000"
+  # Latencia SIMULADA del envío de cada notificación.
+  LATENCIA_DESPACHO_MS: "20"
   # URL base de Telemetría de Plantas (Equipo 2). Vacía: lecturas de ejemplo.
   TELEMETRIA_URL: ""
   NIVEL_LOG: "INFO"

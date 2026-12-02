@@ -10,7 +10,7 @@ set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RAIZ="$(cd "$DIR/../../.." && pwd)"
 CLUSTER="${CLUSTER:-voltrix-alertas}"
-IMAGEN="voltrix-alertas:1.0.0"
+IMAGEN="voltrix-alertas:1.1.0"
 export KUBECONFIG="${KUBECONFIG_FLOCI:-$DIR/kubeconfig}"
 
 tf() {
