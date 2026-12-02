@@ -1,8 +1,13 @@
 """Cliente de Telemetría de Plantas (Equipo 2).
 
-Contrato del Equipo 2: GET /telemetria/{plantaId} con `desde`, `hasta`, `tipoActivo`,
-`limit` (≤ 200) y `offset`. La respuesta es un arreglo de LecturaTelemetria; si quedan
-más resultados, el encabezado X-Next-Offset trae el offset de la página siguiente.
+Contrato del Equipo 2: GET /telemetria/{plantaId} con `desde`, `hasta`, `limit` (≤ 200) y
+`offset`. La respuesta es un arreglo de LecturaTelemetria; si quedan más resultados, el
+encabezado X-Next-Offset trae el offset de la página siguiente.
+
+No se usa el filtro `tipoActivo`: en el servicio real (1 dic 2026) devuelve solo una parte de
+las lecturas (PL-001: 11 de 106 de paneles y 0 de 10 de baterías), probablemente porque depende
+de Inventario (Equipo 1). Se hace un único barrido de la planta y el tipo de cada lectura se
+deduce del segmento del ID del Inventario (PS, TB, BB), como permite openapi.yaml.
 
 Con TELEMETRIA_URL vacía se generan lecturas de ejemplo deterministas para la planta y
 la ventana pedidas (pruebas locales sin el servicio del Equipo 2).
@@ -26,7 +31,6 @@ log = logging.getLogger("alertas.telemetria")
 EQUIPO = "equipo-3"
 MAX_LECTURAS = 5000  # mismo tope que `lecturas` en el cuerpo de POST /alertas
 TAMANO_PAGINA = 200  # máximo que admite el contrato del Equipo 2
-TIPOS = ("banco_baterias", "panel_solar", "turbina")
 # Campos de LecturaTelemetria que no son de LecturaEntrada (p. ej. estadoReportado) se descartan.
 CAMPOS_LECTURA = frozenset({"plantaId", "activoId", "fechaHora", "metrica", "valor", "unidad"})
 
@@ -82,30 +86,30 @@ class ClienteTelemetria:
         try:
             with httpx.Client(base_url=self.base_url, timeout=self.timeout, headers=cabeceras,
                               transport=self._transport) as cliente:
-                for tipo in TIPOS:
-                    offset = 0
-                    while True:
-                        params = {"desde": _rfc3339(desde), "hasta": _rfc3339(hasta), "tipoActivo": tipo,
-                                  "limit": TAMANO_PAGINA, "offset": offset}
-                        resp = self._get(cliente, ruta, params, request_id)
-                        filas = resp.json()
-                        if not isinstance(filas, list):
-                            raise ValueError("se esperaba un arreglo de LecturaTelemetria")
-                        for fila in filas:
-                            if not isinstance(fila, dict):
-                                raise ValueError("cada lectura debe ser un objeto")
-                            datos = {k: v for k, v in fila.items() if k in CAMPOS_LECTURA}
-                            resultado.append(LecturaEntrada.model_validate({**datos, "tipoActivo": tipo}))
-                        if len(resultado) > MAX_LECTURAS:
-                            raise VentanaDemasiadoGrande(
-                                f"la ventana trae más de {MAX_LECTURAS} lecturas; reduzca el intervalo")
-                        siguiente = resp.headers.get("X-Next-Offset")
-                        if siguiente is None:
-                            break
-                        nuevo = int(siguiente)
-                        if nuevo <= offset:  # protege contra un bucle si el servidor no avanza
-                            raise ValueError(f"X-Next-Offset={nuevo} no avanza desde offset={offset}")
-                        offset = nuevo
+                offset = 0
+                while True:
+                    params = {"desde": _rfc3339(desde), "hasta": _rfc3339(hasta),
+                              "limit": TAMANO_PAGINA, "offset": offset}
+                    resp = self._get(cliente, ruta, params, request_id)
+                    filas = resp.json()
+                    if not isinstance(filas, list):
+                        raise ValueError("se esperaba un arreglo de LecturaTelemetria")
+                    for fila in filas:
+                        if not isinstance(fila, dict):
+                            raise ValueError("cada lectura debe ser un objeto")
+                        # Sin tipoActivo: el evaluador lo deduce del ID (PL-001-BB-01 → banco_baterias).
+                        resultado.append(LecturaEntrada.model_validate(
+                            {k: v for k, v in fila.items() if k in CAMPOS_LECTURA}))
+                    if len(resultado) > MAX_LECTURAS:
+                        raise VentanaDemasiadoGrande(
+                            f"la ventana trae más de {MAX_LECTURAS} lecturas; reduzca el intervalo")
+                    siguiente = resp.headers.get("X-Next-Offset")
+                    if siguiente is None:
+                        break
+                    nuevo = int(siguiente)
+                    if nuevo <= offset:  # protege contra un bucle si el servidor no avanza
+                        raise ValueError(f"X-Next-Offset={nuevo} no avanza desde offset={offset}")
+                    offset = nuevo
         except httpx.HTTPError as exc:
             raise DependenciaFallida("Telemetría de Plantas no respondió.",
                                      f"GET {ruta}: {type(exc).__name__}: {exc}") from exc
@@ -124,7 +128,7 @@ class ClienteTelemetria:
             resp = cliente.get(ruta, params=params)
             log.info("consumo telemetría", extra={"campos": {
                 "requestId": request_id, "equipoConsumidor": EQUIPO, "destino": "equipo-2",
-                "metodo": "GET", "ruta": ruta, "tipoActivo": params["tipoActivo"], "offset": params["offset"],
+                "metodo": "GET", "ruta": ruta, "offset": params["offset"],
                 "status": resp.status_code, "requestIdRemoto": resp.headers.get("X-Request-Id"),
                 "xNextOffset": resp.headers.get("X-Next-Offset"),
                 "duracionMs": round((time.perf_counter() - inicio) * 1000, 2), "intento": intento + 1}})
