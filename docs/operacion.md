@@ -127,6 +127,14 @@ Problemas conocidos:
 
 - **`No free port available in range 6500-6599`**: algo ocupa esos puertos en el host. Floci publica ahí el API server de cada k3s; no los mapee en su `docker-compose.yml`.
 - **`ResourceInUseException: Cluster already exists` justo después de borrar**: Floci tarda unos segundos en liberar el nombre. Espere y vuelva a aplicar.
+- **`ResourceInUseException: Cluster already exists` al volver a desplegar días después** (visto el 1 dic 2026): Floci guarda el clúster en su volumen persistente, pero Terraform recrea la VPC y el IAM y no tiene el clúster en su estado. Importe el clúster y vuelva a correr el script, que lo reemplaza (la base de datos de demostración usa `emptyDir`, no hay datos que conservar):
+
+  ```bash
+  cd deploy/iac/floci
+  docker run --rm --network host -u "$(id -u):$(id -g)" -v "$PWD":/w -w /w hashicorp/terraform:1.13 \
+    import aws_eks_cluster.this voltrix-alertas     # o: terraform import ... si está instalado
+  cd - && deploy/iac/floci/desplegar.sh
+  ```
 - **Docker no crea redes (`veth … operation not supported`)**: el kernel se actualizó y no se ha reiniciado. Reinicie el equipo.
 - **Pods en `ErrImageNeverPull` o `ImagePullBackOff` de `voltrix-alertas`**: falta importar la imagen al nodo. El paso 4 del script lo hace.
 
