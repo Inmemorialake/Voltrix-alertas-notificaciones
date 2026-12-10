@@ -1,0 +1,21 @@
+$ terraform plan -detailed-exitcode   # deploy/iac/ec2, cuenta real, 10 dic 2026 (hashicorp/terraform:1.13)
+tls_private_key.ssh: Refreshing state... [id=09c001426c8f6a66701e3db5b64c15d8beb2c0c1]
+local_sensitive_file.clave_privada: Refreshing state... [id=21d975e2d5d0c44f67d41022d1c6aa0629d3df70]
+aws_key_pair.ssh: Refreshing state... [id=voltrix-alertas-ssh]
+aws_iam_role.ssm: Refreshing state... [id=voltrix-alertas-ssm]
+aws_iam_instance_profile.ssm: Refreshing state... [id=voltrix-alertas-ssm]
+aws_iam_role_policy_attachment.ssm: Refreshing state... [id=voltrix-alertas-ssm/arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore]
+aws_security_group.api: Refreshing state... [id=sg-024268c28bcee741e]
+aws_vpc_security_group_ingress_rule.api: Refreshing state... [id=sgr-0cb42b04cc9e5b9dc]
+aws_vpc_security_group_ingress_rule.ssh: Refreshing state... [id=sgr-0446ecf10d69f5b19]
+aws_vpc_security_group_egress_rule.todo: Refreshing state... [id=sgr-0bbc9d5ef97d8bb4d]
+aws_vpc_security_group_ingress_rule.http[0]: Refreshing state... [id=sgr-0c9d19881b512c08d]
+aws_vpc_security_group_ingress_rule.https[0]: Refreshing state... [id=sgr-0c101386069f111ce]
+aws_instance.api: Refreshing state... [id=i-00c45cd7c9644c74b]
+aws_eip.api: Refreshing state... [id=eipalloc-0bfeaea1e67824bca]
+
+No changes. Your infrastructure matches the configuration.
+
+Terraform has compared your real infrastructure against your configuration
+and found no differences, so no changes are needed.
+[código de salida 0: sin drift]

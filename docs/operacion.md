@@ -82,6 +82,16 @@ $C logs caddy | grep -i certificate     # "certificate obtained successfully"
 - Los certificados quedan en el volumen `caddy_data`. No lo borre (`down -v`) sin necesidad: Let's Encrypt limita a 5 certificados repetidos por semana.
 - Caddy no tiene healthcheck propio; si `https://` falla y `:8080` responde, revise `$C logs caddy`.
 
+### Conservar los logs antes de redesplegar
+
+Recrear el contenedor `api` borra sus logs, que son la evidencia de quién nos consume. Antes de un `up --build`, guárdelos:
+
+```bash
+$C logs --no-log-prefix api | grep '"mensaje": "solicitud"' | grep -v '"equipoConsumidor": null' > consumidores.jsonl
+```
+
+No corra `pytest` ni la colección de Postman contra EC2 si va a usar los logs como evidencia: ambas envían `X-Equipo-Consumidor: equipo-6`.
+
 ### Revisar estado y logs
 
 ```bash
@@ -120,6 +130,7 @@ aws freetier get-account-plan-state --region us-east-1 --query accountPlanRemain
 ```bash
 deploy/iac/floci/desplegar.sh                 # crear o actualizar (idempotente)
 deploy/iac/floci/desplegar.sh destruir        # borrar el clúster
+deploy/iac/floci/desplegar.sh limpiar         # borrar también Floci, sus volúmenes y el estado local
 docker compose -f deploy/iac/floci/docker-compose.yml down   # apagar Floci
 ```
 
@@ -128,8 +139,9 @@ Para usar kubectl en otra terminal, el script imprime las variables necesarias (
 Problemas conocidos:
 
 - **`No free port available in range 6500-6599`**: algo ocupa esos puertos en el host. Floci publica ahí el API server de cada k3s; no los mapee en su `docker-compose.yml`.
+- **`409 Cluster already exists` en el primer despliegue, con todo limpio** (visto y corregido el 10 dic 2026): al crear el clúster, Floci conecta su contenedor a la red de la VPC. Docker cambiaba la puerta de enlace a esa red, rehacía el puerto 4566 y cortaba el `CreateCluster` en curso; Terraform lo reintentaba y encontraba el clúster ya creado. Se evita con `gw_priority: 1` en el compose de Floci, que requiere Docker ≥ 28 y Compose ≥ 2.33.1.
 - **`ResourceInUseException: Cluster already exists` justo después de borrar**: Floci tarda unos segundos en liberar el nombre. Espere y vuelva a aplicar.
-- **`ResourceInUseException: Cluster already exists` al volver a desplegar días después** (visto el 1 dic 2026): Floci guarda el clúster en su volumen persistente, pero Terraform recrea la VPC y el IAM y no tiene el clúster en su estado. Importe el clúster y vuelva a correr el script, que lo reemplaza (la base de datos de demostración usa `emptyDir`, no hay datos que conservar):
+- **`ResourceInUseException: Cluster already exists` al volver a desplegar días después** (visto el 1 dic 2026): Floci guarda el clúster en su volumen persistente, pero Terraform recrea la VPC y el IAM y no tiene el clúster en su estado. Lo más simple es `desplegar.sh limpiar` y volver a desplegar (la base de datos de demostración usa `emptyDir`, no hay datos que conservar). Para conservar el resto del estado de Floci, importe el clúster y vuelva a correr el script, que lo reemplaza:
 
   ```bash
   cd deploy/iac/floci

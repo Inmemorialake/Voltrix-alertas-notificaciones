@@ -40,6 +40,7 @@ Contrato completo: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.0.3, también en [`
 - [Diseño de la solución](docs/diseno.md): arquitectura, modelo de datos, concurrencia y benchmark. Es la única versión vigente; no se mantiene copia en Word.
 - [Avance 1](docs/avance-1.md): qué se entregó, evidencia medida y pendientes.
 - [Avance 2](docs/avance-2.md): benchmark, condición de carrera, consumo real del Equipo 2, Floci y limitaciones.
+- [**Informe final**](docs/informe-final.md) ([PDF](docs/informe-final.pdf)): lista de verificación, resultados del 10 de diciembre, limitaciones y aportes.
 - [Operación](docs/operacion.md): actualizar, revisar y apagar los despliegues; problemas conocidos.
 - [Decisiones técnicas](docs/decisiones.md): qué se decidió al implementar y por qué.
 - [Colección de Postman](postman/README.md): 16 peticiones con pruebas automáticas y entornos EC2, túnel y local.
@@ -73,6 +74,87 @@ Python 3.12 · FastAPI · Uvicorn · `concurrent.futures` / `threading` · Postg
 ## Publicar la documentación
 
 GitHub Pages está activado desde la rama `main`, carpeta raíz (*Settings → Pages → Deploy from a branch*). Cada push a `main` publica [`index.html`](index.html), que lee `openapi.yaml` del mismo repo, en <https://inmemorialake.github.io/Voltrix-alertas-notificaciones/>. La ruta distingue mayúsculas: con `voltrix` en minúscula da 404.
+
+## Reproducir desde cero
+
+Para un tercero que parte de un clon limpio. Los dos componentes son independientes: A corre en su equipo, sin cuenta ni costo; B crea recursos reales en su cuenta de AWS.
+
+```bash
+git clone https://github.com/Inmemorialake/Voltrix-alertas-notificaciones.git
+cd Voltrix-alertas-notificaciones
+```
+
+### Requisitos
+
+| Para | Necesita |
+| --- | --- |
+| A · Floci EKS | Linux con Docker ≥ 28 **rootful** y Compose ≥ 2.33.1 (por `gw_priority`), AWS CLI v2, kubectl, `curl`, puertos 4566 y 6500–6599 libres. Terraform es opcional: si falta, se usa su imagen de Docker |
+| B · EC2 | Cuenta de AWS con un tipo elegible para la capa gratuita, AWS CLI v2 con sesión iniciada y Terraform ≥ 1.6 |
+| Pruebas y benchmark | Python 3.12 con [uv](https://docs.astral.sh/uv/) y Docker |
+
+Medido con Docker 29.10.1, Compose 5.8.1 y kubectl 1.37.3 en un i5-12450H con 7,5 GiB de RAM.
+
+### Pasos
+
+**Pruebas y benchmark** (local)
+
+```bash
+uv venv -p 3.12 .venv && uv pip install -p .venv/bin/python -r requirements-dev.txt
+.venv/bin/pytest
+.venv/bin/python -m bench.benchmark --salida /tmp/bench    # sin --salida sobrescribe bench/resultados
+```
+
+**Componente A: Floci EKS**
+
+```bash
+deploy/iac/floci/desplegar.sh
+source deploy/iac/floci/operador.env                      # en fish: operador.fish
+kubectl -n voltrix-alertas get deploy,pods,svc            # alertas-api 2/2
+kubectl -n voltrix-alertas port-forward svc/alertas-api 18081:8080 &
+curl localhost:18081/health
+aws iam list-roles                                        # AccessDenied: mínimo privilegio
+```
+
+**Componente B: EC2**
+
+```bash
+export AWS_PROFILE=<su perfil>
+cd deploy/iac/ec2
+cp example.tfvars terraform.tfvars      # ajuste ssh_cidr y, si tiene uno, dominio
+terraform init && terraform plan -out=tfplan
+terraform apply tfplan
+curl "$(terraform output -raw url_health)"                # 200 cuando termina el user-data
+```
+
+No hay pasos manuales en la instancia: el user-data crea el swap, instala Docker, clona el repositorio, genera la clave de PostgreSQL y levanta el compose. Solo si usa `dominio` debe crear a mano el registro `A` hacia la Elastic IP.
+
+### Tiempos medidos
+
+| Paso | Tiempo | Cuándo |
+| --- | --- | --- |
+| `desplegar.sh` desde estado limpio, de punta a punta | 55 s a 72 s (3 corridas) | 10 dic 2026 |
+| `desplegar.sh destruir` | 65 s | 10 dic 2026 |
+| Construir la imagen sin caché de capas | 10 s | 10 dic 2026 |
+| `pytest` (77 pruebas) | 2 s | 10 dic 2026 |
+| Benchmark completo | 111 s | 10 dic 2026 |
+| EC2: del arranque a `/health` disponible | 100 s | 26 nov 2026, al crear la instancia vigente |
+
+Los tiempos de Floci y de la imagen son con las imágenes base ya descargadas (floci, k3s, terraform, postgres, registry y python). La primera vez hay que sumar esa descarga, que depende de la red.
+
+### Costos
+
+- **Componente A:** ninguno.
+- **Componente B:** ~0,016 USD por hora, ~11,9 USD al mes encendida 24/7 (precios de lista de `us-east-2`: `t3.micro` 0,0104 USD/h, IPv4 pública 0,005 USD/h, 8 GiB de gp3 a 0,08 USD/GiB-mes). En una cuenta con el plan gratuito se descuenta de los créditos. Es un cálculo, no una factura.
+
+### Destruir todo
+
+```bash
+deploy/iac/floci/desplegar.sh limpiar          # Floci completo: clúster, volúmenes, red y estado local
+terraform -chdir=deploy/iac/ec2 destroy        # EC2: instancia, disco, Elastic IP, red y rol. Borra la base de datos
+docker compose --env-file .env -f deploy/compose/docker-compose.yml down -v    # solo si levantó el compose local
+```
+
+`destroy` necesita el `terraform.tfstate` que dejó el `apply`: no lo borre antes. Si creó un registro DNS, quítelo a mano.
 
 ## Cómo ejecutar en local
 
@@ -190,11 +272,12 @@ Tenga en cuenta:
 - **Floci corre en el equipo local de quien ejecuta `desplegar.sh`**, no en AWS: el clúster, los pods y la base de datos viven en los contenedores de ese equipo y se apagan con él.
 - **La base de datos de Floci usa `emptyDir` y no persiste**: los datos se pierden cuando se reinicia o se reemplaza el pod de PostgreSQL.
 - **El Service es `ClusterIP`**, sin IP externa: se alcanza solo desde el clúster, por eso las pruebas usan `kubectl port-forward`.
-- Floci guarda el clúster en un volumen persistente. Si al volver a desplegar falla con `Cluster already exists`, vea [operación](docs/operacion.md#floci-eks).
+- Floci guarda el clúster en un volumen persistente. Para partir de cero, use `desplegar.sh limpiar`. Problemas conocidos en [operación](docs/operacion.md#floci-eks).
 
 ```bash
 deploy/iac/floci/desplegar.sh            # Floci + Terraform + kubeconfig + imagen + manifiestos
 deploy/iac/floci/desplegar.sh destruir   # borra el clúster
+deploy/iac/floci/desplegar.sh limpiar    # borra también Floci, sus volúmenes y el estado local
 ```
 
 Qué hace el script:
@@ -279,7 +362,7 @@ aws iam list-roles   # con el operador: AccessDenied (mínimo privilegio)
 | 19 nov 2026 | Diseño y contrato OpenAPI | Entregado |
 | 26 nov 2026 | Avance 1: esqueleto en EC2 y clúster en Floci EKS | Entregado |
 | 3 dic 2026 | Avance 2: versiones secuencial y paralela, benchmark, 2 réplicas, consumo real | Completo ([evidencia](docs/avance-2.md#1-lista-de-verificación)) |
-| 10 dic 2026 | Entrega final y sustentación | Pendiente |
+| 10 dic 2026 | Entrega final y sustentación | Informe completo ([evidencia](docs/informe-final.md#1-lista-de-verificación-final)); la sustentación es individual |
 
 ## Equipo 3
 

@@ -4,7 +4,8 @@
 # la imagen hashicorp/terraform).
 #
 #   deploy/iac/floci/desplegar.sh            # todo
-#   deploy/iac/floci/desplegar.sh destruir   # borra el clúster y los recursos de Floci
+#   deploy/iac/floci/desplegar.sh destruir   # borra el clúster y los recursos (Floci sigue arriba)
+#   deploy/iac/floci/desplegar.sh limpiar    # borra también Floci, sus volúmenes y el estado local
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -23,6 +24,15 @@ tf() {
 
 if [[ "${1:-}" == "destruir" ]]; then
   tf destroy -auto-approve
+  exit 0
+fi
+
+if [[ "${1:-}" == "limpiar" ]]; then
+  # Contenedores y volúmenes que Floci crea por fuera del compose; por eso "down -v" no basta.
+  docker rm -f -v "floci-aws-eks-$CLUSTER" floci-aws-ecr-registry 2>/dev/null || true
+  docker compose -f "$DIR/docker-compose.yml" down -v
+  docker volume rm -f "floci-aws-eks-$CLUSTER" floci-aws-ecr-registry-data
+  rm -rf "$DIR"/{terraform.tfstate,terraform.tfstate.backup,kubeconfig,operador.env,operador.fish,.terraform}
   exit 0
 fi
 

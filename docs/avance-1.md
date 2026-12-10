@@ -96,7 +96,7 @@ Ejemplo de log, una línea JSON por petición:
 | Pendiente | Para | Nota |
 | --- | --- | --- |
 | Núcleo concurrente: workers, locks por franja, cola y despachador con `INSERT … ON CONFLICT` | Avance 2 | Interfaz en `app/concurrencia.py` |
-| Benchmark secuencial frente a paralelo (`bench/`) | Avance 2 | [Plan en el diseño](diseno.md#6-plan-de-benchmark) |
+| Benchmark secuencial frente a paralelo (`bench/`) | Avance 2 | [Plan en el diseño](diseno.md#6-benchmark) |
 | Consumo real de Telemetría (Equipo 2) | Avance 2 | Basta con definir `TELEMETRIA_URL` |
 | Recategorizar el dominio en Fortinet | Por hacer | Enlace "volver a evaluar" en la página de bloqueo de OITEL |
 | HTTPS con Caddy (80/443) | Por decidir | Sale de la convención común; acordarlo con el Equipo 1 |
