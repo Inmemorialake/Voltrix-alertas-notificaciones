@@ -1,0 +1,12 @@
+{
+  "fecha": "2026-12-10T16:31:50+00:00",
+  "cpu": "12th Gen Intel(R) Core(TM) i5-12450H",
+  "cpus_logicas": 12,
+  "ram_gib": 7.5,
+  "so": "Arch Linux",
+  "kernel": "7.3.7-arch1-1",
+  "python": "CPython 3.12.16",
+  "gil_activo": true,
+  "docker": "29.10.1",
+  "duracion_total_s": 110.6
+}

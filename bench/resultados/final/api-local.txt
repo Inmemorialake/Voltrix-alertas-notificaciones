@@ -1,0 +1,2 @@
+secuencial workers=1  alertas=98   duracionMs=[2256, 2243, 2264, 2255, 2266] mediana=2256 speedup=1.00
+paralelo   workers=4  alertas=98   duracionMs=[570, 571, 582, 578, 571] mediana=571 speedup=3.95
