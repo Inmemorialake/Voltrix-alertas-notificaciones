@@ -18,6 +18,13 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - floci-data:/app/data
+    # Al crear el clúster, Floci conecta este contenedor a la red de la VPC (floci-aws-vpc-…). Sin
+    # prioridad, Docker elige la puerta de enlace por orden alfabético, se cambia a esa red y rehace
+    # el puerto 4566: se corta el CreateCluster en curso, Terraform lo reintenta y recibe
+    # "409 Cluster already exists". Requiere Docker ≥ 28 y Compose ≥ 2.33.1.
+    networks:
+      default:
+        gw_priority: 1
     restart: unless-stopped
 
 volumes:
