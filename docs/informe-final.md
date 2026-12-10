@@ -29,7 +29,7 @@ Requisitos de las secciones 7, 8 y 10 del Resumen del proyecto.
 | B · API y base de datos en EC2, dos contenedores en una red de compose | Cumplido | [docker-compose.yml](../deploy/compose/docker-compose.yml); [sección 6](#6-despliegue) |
 | B · Solo se expone la API; la base de datos no es accesible desde fuera | Cumplido | `db` no publica puertos. Además del 8080 de la API, Caddy publica 80 y 443 como entrada HTTPS a la misma API ([D26](decisiones.md)) |
 | B · Instancia reproducible por un tercero sin intervención manual | Cumplido | [Terraform y user-data](../deploy/iac/ec2), [Reproducir desde cero](../README.md#reproducir-desde-cero). No se recreó la instancia hoy: se verificó con `plan` |
-| B · Plan de la cuenta y tipo de instancia elegible | Cumplido | Plan gratuito con créditos; el `plan` de Terraform falla si el tipo no es `free_tier_eligible` ([D15](decisiones.md)). La fecha de creación de la cuenta no está anotada en el repositorio |
+| B · Plan de la cuenta y tipo de instancia elegible | Cumplido | Plan gratuito con créditos; el `plan` de Terraform falla si el tipo no es `free_tier_eligible` ([D15](decisiones.md)) |
 | Límites de memoria, reinicio, motor liviano y swap | Cumplido | 384/256/64 MiB, `unless-stopped`, `shared_buffers=32MB`, swap de 1 GiB |
 | `/health` y 429/503 con gracia | Cumplido | `/health` 200 hoy en EC2; 429 y 503 en la [suite de pruebas](../tests) |
 | Prueba de baja carga con uso de memoria | Cumplido | [final-consumo-equipo-2-ec2-memoria.txt](evidencia/final-consumo-equipo-2-ec2-memoria.txt) |
