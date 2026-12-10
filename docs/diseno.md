@@ -21,6 +21,7 @@ El contrato vigente es [`openapi.yaml`](../openapi.yaml), que sigue la plantilla
 | 1.2 | 26 nov 2026 | Avance 1 implementado: despliegue concreto en EC2 (`t3.micro`, Ubuntu 24.04, Terraform) y en Floci 2.5.0 (EKS 1.33, IAM con enforcement). Detalle en [avance-1.md](avance-1.md) y [decisiones.md](decisiones.md) |
 | 1.3 | 30 nov 2026 | EC2: HTTPS con Caddy en 80/443 (los navegadores fuerzan HTTPS en `.dev`) y acceso de operación por SSM Session Manager ([D26–D28](decisiones.md)) |
 | 1.4 | 1 dic 2026 | Avance 2: se restaura la etapa de notificación (cola acotada y despachadores), registro con comprobar-y-crear atómico, `INSERT ... ON CONFLICT DO UPDATE` por alerta, consumo de Telemetría sin filtro `tipoActivo` y benchmark de punta a punta. Este documento describe el código de la versión 1.1.0 ([D29–D34](decisiones.md), [avance-2.md](avance-2.md)) |
+| 1.5 | 10 dic 2026 | Entrega final: sin cambios en el código del servicio. Verificado contra el contrato 1.2.0 del Equipo 2 y corregido el despliegue de Floci desde cero ([D35, D36](decisiones.md), [informe-final.md](informe-final.md)) |
 
 ## 1. Responsabilidad del servicio
 
