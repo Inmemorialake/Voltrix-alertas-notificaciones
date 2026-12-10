@@ -273,9 +273,9 @@ Extracto con campos omitidos. Muestra el efecto en EC2 (3 alertas por lote), per
 - **EC2 no se recreó hoy.** Que no haya *drift* prueba que el código describe lo desplegado; el arranque desde cero se midió el 26 de noviembre (100 s). El estado de Terraform es local.
 - **Floci** corre en un equipo local y su PostgreSQL usa `emptyDir`.
 
-## 10. Aportes según el historial de git
+## 10. Aportes de cada integrante
 
-Commits sin contar *merges*, en `main` hasta `9822372` (2 dic 2026), y pull requests:
+**En el repositorio.** Commits sin contar *merges*, en `main` hasta `9822372` (2 dic 2026), y pull requests:
 
 | Integrante | Cuenta | Commits | Pull requests | Aporte registrado |
 | --- | --- | --- | --- | --- |
@@ -285,4 +285,4 @@ Commits sin contar *merges*, en `main` hasta `9822372` (2 dic 2026), y pull requ
 | Sarahy Gisselle Caicedo Betancourth | `Gimmsy` | 0 | ninguno | Sin commits en el repositorio |
 | Freddy Alexander Melo Buitrago | `FoxArtMotion` | 0 | ninguno | Sin commits en el repositorio |
 
-El historial solo refleja lo que se subió a este repositorio con cada cuenta. No registra trabajo hecho por fuera de git, como coordinación con otros equipos, revisión o preparación de la sustentación.
+**Por fuera de git.** El historial solo muestra código y documentación, que estuvieron a cargo principalmente de Andrés Gerardo González Rosero. Según reporta el equipo, Juan David Guar, Sarahy Gisselle Caicedo Betancourth y Freddy Alexander Melo Buitrago trabajaron en tareas que no dejan commits, como la coordinación con los otros equipos y la preparación de las sustentaciones.
